@@ -522,6 +522,13 @@ function suggestFor(o, t, c) {
   const ps = pick(cell) || (o.lots.length ? o.lots.reduce(newer) : null);
   return {costo: o.consig ? '' : (cs ? +cs.costo : ''), precio: ps ? +ps.precio : '', de: cs ? (cs.capt === cfg.who ? 'tu última compra' : 'la última compra de ' + (cs.capt || 'otra persona')) : ''};
 }
+/* precio sugerido: costo × markup típico de la clase; si la clase no tiene, el mismo margen de la última compra del modelo */
+function sugPrecio(o, costo) {
+  const c = +costo; if (!(c > 0) || o.consig) return null;
+  let mk = CAT.markup[o.clase], why = `costo × ${mk}, lo típico en ${String(o.clase).toLowerCase()}`;
+  if (!mk) { const ref = o.lots.filter(l => +l.costo > 0 && +l.precio > 0); if (!ref.length) return null; const r = ref.reduce(newer); mk = +r.precio / +r.costo; why = 'mismo margen que la última compra'; }
+  return {v: Math.ceil(c * mk / 5) * 5, why};
+}
 function drawModel(o) {
   $('rsTitle').textContent = mTitle(o) || 'Modelo'; $('rsSub').textContent = mSub(o);
   $('rsFigs').innerHTML = [['Hay hoy', o.exist], ['Vendidas', o.sold], ['Lotes', o.lots.length], ['Precio actual', o.last && o.last.precio ? money(o.last.precio) : '—']]
@@ -545,12 +552,13 @@ function drawModel(o) {
   // líneas por resurtir
   $('rsLines').innerHTML = rd.lines.map((l, i) => {
     const mg = !o.consig && l.costo > 0 && l.precio > 0 ? Math.round((l.precio - l.costo) / l.precio * 100) : null;
-    return `<li><div><div class="t">${esc([l.t, l.c].filter(Boolean).join(' · ') || 'Pieza')}</div><div class="s">${l.de ? 'costo sugerido de ' + esc(l.de) : o.consig ? 'consigna ' + esc(o.consig) : 'sin compras anteriores: escribe el costo'}</div></div>
+    return `<li><div><div class="t">${esc([l.t, l.c].filter(Boolean).join(' · ') || 'Pieza')}</div><div class="s">${l.edit ? 'costo de esta compra' : l.de ? 'costo sugerido de ' + esc(l.de) : o.consig ? 'consigna ' + esc(o.consig) : 'sin compras anteriores: escribe el costo'}</div></div>
     <div class="amt">${l.pz} pz${mg !== null ? `<br><span class="mut">margen ${mg}%</span>` : ''}</div>
     <div class="ctl"><div class="stepper"><button type="button" class="btn" data-rsq="${i}" data-d="-1" aria-label="Menos">−</button><input value="${l.pz}" data-rspz="${i}" inputmode="numeric" aria-label="Piezas"><button type="button" class="btn" data-rsq="${i}" data-d="1" aria-label="Más">+</button></div>
     ${o.consig ? '' : `<div><label for="rc${i}">Costo c/u</label><input id="rc${i}" data-rscosto="${i}" type="number" inputmode="decimal" value="${l.costo === '' ? '' : l.costo}" placeholder="0"></div>`}
     <div><label for="rp${i}">Precio venta</label><input id="rp${i}" data-rsprecio="${i}" type="number" inputmode="decimal" value="${l.precio === '' ? '' : l.precio}" placeholder="0"></div>
-    <button type="button" class="btn ghost small" data-rsrm="${i}">Quitar</button></div></li>`; }).join('') || '<li class="empty">Toca una casilla de la tabla para agregar piezas de esa talla y color.</li>';
+    <button type="button" class="btn ghost small" data-rsrm="${i}">Quitar</button></div>
+    ${(() => { const sg = sugPrecio(o, l.costo); return sg ? `<div class="sugp">Precio sugerido <b>${money(sg.v)}</b> <span class="mut">(${esc(sg.why)})</span>${+l.precio === sg.v ? '' : ` <button type="button" class="btn small" data-rssug="${i}" data-v="${sg.v}">Usar ${money(sg.v)}</button>`}</div>` : ''; })()}</li>`; }).join('') || '<li class="empty">Toca una casilla de la tabla para agregar piezas de esa talla y color.</li>';
   $('rsOrigenBox').hidden = !!o.consig;
   const orig = ORIGEN.includes(rd.origen) || !rd.origen ? ORIGEN : [...ORIGEN, rd.origen];
   if (!o.consig) chips($('rsOrigen'), orig, rd.origen, 'rsorigen');
@@ -786,6 +794,7 @@ document.addEventListener('click', ev => {
   if (ds.amode) { amode = ds.amode; put('amode', amode); stopCam(); drawAlta(); return; }
   if (ds.rsadd !== undefined) return rsAdd(ds.rsadd, ds.c);
   if (ds.rsq !== undefined) { const l = rd.lines[+ds.rsq]; l.pz += +ds.d; if (l.pz < 1) rd.lines.splice(+ds.rsq, 1); putRd(); drawAlta(); return; }
+  if (ds.rssug !== undefined) { rd.lines[+ds.rssug].precio = +ds.v; putRd(); drawAlta(); return; }
   if (ds.rsrm !== undefined) { rd.lines.splice(+ds.rsrm, 1); putRd(); drawAlta(); return; }
   if (ds.f === 'rsclase') { rsF.clase = ds.v === 'Todas' ? '' : ds.v; drawRes(); return; }
   if (ds.f === 'rsorigen') { rd.origen = ds.v; putRd(); drawAlta(); return; }
@@ -835,7 +844,7 @@ document.addEventListener('change', ev => {
   if (d.pr !== undefined) { cart[+d.pr].precio = Math.max(0, +t.value || 0); saveCart(); drawVenta(); }
   if (d.ds !== undefined) { cart[+d.ds].dsc = Math.max(0, +t.value || 0); saveCart(); drawVenta(); }
   if (d.rspz !== undefined) { rd.lines[+d.rspz].pz = Math.max(1, parseInt(t.value) || 1); putRd(); drawAlta(); }
-  if (d.rscosto !== undefined) { rd.lines[+d.rscosto].costo = t.value === '' ? '' : Math.max(0, +t.value || 0); rd.lines[+d.rscosto].de = ''; putRd(); drawAlta(); }
+  if (d.rscosto !== undefined) { rd.lines[+d.rscosto].costo = t.value === '' ? '' : Math.max(0, +t.value || 0); rd.lines[+d.rscosto].edit = true; putRd(); drawAlta(); }
   if (d.rsprecio !== undefined) { rd.lines[+d.rsprecio].precio = t.value === '' ? '' : Math.max(0, +t.value || 0); putRd(); drawAlta(); }
   if (d.ln !== undefined) { labels[+d.ln].n = Math.max(1, parseInt(t.value) || 1); put('labels', labels); drawNav(); drawLabels(); }
 });
