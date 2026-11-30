@@ -41,16 +41,19 @@ ventas = ventas.filter(v => !v.sent || new Date(v.Fecha).getTime() > cut);
 altas = altas.filter(a => !a.sent || new Date(a['Fecha alta']).getTime() > cut);
 
 /* ---------------- catálogo local ---------------- */
-let index = new Map(), folios = new Set();
+let index = new Map(), folios = new Set(), models = null;
 function rebuildIndex() {
   index = new Map(); folios = new Set();
-  for (const p of cat.productos) index.set(p[0], {sku: p[0], desc: p[1], clase: p[2], tipo: p[3], talla: p[4], color: p[5], consig: p[6], precio: p[7], exist: p[8]});
-  for (const a of altas) if (!index.has(a.SKU)) index.set(a.SKU, {sku: a.SKU, desc: a['Descripción'], clase: a.Clase, tipo: a.Tipo, talla: a['Talla / Unidad'], color: a.Color, consig: a.Consignatario, precio: a['Precio venta'], exist: a['Piezas compradas'], local: true});
+  for (const p of cat.productos) index.set(p[0], {sku: p[0], desc: p[1], clase: p[2], tipo: p[3], talla: p[4], color: p[5], consig: p[6], precio: p[7], exist: p[8],
+    sexo: p[9] || '', origen: p[10] || '', costo: p[11], capt: p[12] || '', fecha: p[13] || '', comp: p[14] || 0});
+  for (const a of altas) if (!index.has(a.SKU)) index.set(a.SKU, {sku: a.SKU, desc: a['Descripción'], clase: a.Clase, tipo: a.Tipo, talla: a['Talla / Unidad'], color: a.Color, consig: a.Consignatario, precio: a['Precio venta'], exist: a['Piezas compradas'],
+    sexo: a.Sexo, origen: a.Origen, costo: a['Costo unitario'], capt: a.Capturista, fecha: a['Fecha alta'], comp: a['Piezas compradas'], local: true});
   // descuenta ventas que aún no llegan a la hoja
   // descuenta ventas que el catálogo descargado todavía no incluye
   const catT = cat.fetchedAt || 0;
   for (const v of ventas) if (!v.sent || (v.sentAt || 0) > catT) { const p = index.get(v.SKU); if (p) p.exist -= v.Piezas; }
   for (const k of index.keys()) { const m = /^\d+/.exec(k); if (m) folios.add(+m[0]); }
+  models = null;
 }
 const autoDesc = (t, c) => [t, c].filter(Boolean).join(' ');
 const label = p => { const extra = p.desc && p.desc !== p.tipo && p.desc !== autoDesc(p.tipo, p.color) ? p.desc : ''; return [p.tipo || p.clase, p.color, extra].filter(Boolean).join(' · '); };
@@ -193,19 +196,26 @@ function suggest(q, el, attr) {
   el.innerHTML = r.map(p => `<li><button type="button" data-${attr}="${esc(p.sku)}"><span><b>${esc(p.sku)}</b> ${esc(label(p))}${p.talla ? ' · ' + esc(p.talla) : ''}</span><span>${money(p.precio)} · ${p.exist} pz</span></button></li>`).join('');
 }
 // cámara
-let cam = null, lastCode = '', lastAt = 0;
-async function startCam() {
+let cam = null, camMode = null, lastCode = '', lastAt = 0;
+const CAMS = {vender: {reader: 'reader', box: 'scanBox', btn: 'camBtn', txt: 'Escanear con cámara', on: c => cartAdd(c, true)},
+  res: {reader: 'reader2', box: 'rsScanBox', btn: 'rsCam', txt: 'Escanear', on: c => rsScan(c)}};
+async function startCam(m = 'vender') {
   if (!window.Html5Qrcode) { toast('El lector no cargó. Abre la app con internet una vez.'); return; }
-  $('scanBox').hidden = false; $('camBtn').textContent = 'Detener cámara';
+  if (cam) await stopCam();
+  const C = CAMS[m]; camMode = m;
+  $(C.box).hidden = false; $(C.btn).textContent = 'Detener cámara';
   try {
     const F = window.Html5QrcodeSupportedFormats;
-    cam = new Html5Qrcode('reader', {formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.QR_CODE], verbose: false});
+    cam = new Html5Qrcode(C.reader, {formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.QR_CODE], verbose: false});
     await cam.start({facingMode: 'environment'}, {fps: 12, qrbox: (w, h) => ({width: Math.min(w * 0.9, 340), height: Math.min(h * 0.45, 140)})},
-      code => { const now = Date.now(); if (code === lastCode && now - lastAt < 2500) return; lastCode = code; lastAt = now; cartAdd(code, true); }, () => {});
+      code => { const now = Date.now(); if (code === lastCode && now - lastAt < 2500) return; lastCode = code; lastAt = now; C.on(code); }, () => {});
   } catch (e) { toast('No se pudo abrir la cámara: ' + (e.message || e)); stopCam(); }
 }
-async function stopCam() { if (cam) { try { await cam.stop(); cam.clear(); } catch (e) {} cam = null; } $('scanBox').hidden = true; $('camBtn').textContent = 'Escanear con cámara'; }
-$('camBtn').onclick = () => cam ? stopCam() : startCam();
+async function stopCam() {
+  if (cam) { try { await cam.stop(); cam.clear(); } catch (e) {} cam = null; }
+  camMode = null; for (const C of Object.values(CAMS)) { $(C.box).hidden = true; $(C.btn).textContent = C.txt; }
+}
+$('camBtn').onclick = () => camMode === 'vender' ? stopCam() : startCam('vender');
 $('csvHoy').onclick = () => {
   const t = today(), hoy = ventas.filter(v => v.Fecha === t);
   if (!hoy.length) return toast('No hay ventas hoy');
@@ -346,6 +356,9 @@ function altaRow() {
     pzas: Math.max(0, parseInt(d.pzas) || 0), costo: d.costo === '' || d.costo == null ? '' : +d.costo, precio: +d.precio || 0};
 }
 function drawAlta() {
+  document.querySelectorAll('[data-amode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.amode === amode));
+  $('altaNuevo').hidden = amode !== 'nuevo'; $('altaRes').hidden = amode !== 'resurtir';
+  if (amode === 'resurtir') return drawRes();
   const d = draft, cl = d.clase;
   if (!d.fecha) d.fecha = today(); if (!d.pzas) d.pzas = 1;
   chips($('cClase'), CLASES, cl, 'clase', {big: true});
@@ -437,6 +450,169 @@ for (const k of ['desc', 'fecha', 'pzas', 'costo', 'precio', 'oTipo', 'oTalla', 
 $('isCons').addEventListener('change', e => { draft.cons = e.target.checked; put('draft', draft); drawAlta(); });
 $('pMinus').onclick = () => { draft.pzas = Math.max(1, (parseInt(draft.pzas) || 1) - 1); put('draft', draft); drawAlta(); };
 $('pPlus').onclick = () => { draft.pzas = (parseInt(draft.pzas) || 0) + 1; put('draft', draft); drawAlta(); };
+
+/* =========================================================== RESURTIR
+   Un "modelo" = misma clase, tipo, para quién, descripción y consignatario. Cada compra es un lote con su SKU,
+   costo, precio y capturista, para que la utilidad de cada pieza salga con lo que costó ese lote. */
+let amode = get('amode', 'nuevo');
+let rd = get('rdraft', {key: null, lines: [], origen: '', fecha: '', xt: [], xc: []});
+const rsF = {q: '', clase: '', sort: 'agot', mine: false};
+const U = s => String(s || '').trim().toUpperCase();
+function extraOf(p) { const d = U(p.desc); return !d || d === U(p.tipo) || d === U(autoDesc(p.tipo, p.color)) || d === U(p.clase) ? '' : d; }
+const keyOf = p => [p.clase, U(p.tipo), U(p.sexo), extraOf(p), p.consig || ''].join('|');
+const folioOf = sku => +((/^\d+/.exec(sku) || [0])[0]);
+const newer = (a, b) => (String(a.fecha) > String(b.fecha) || (String(a.fecha) === String(b.fecha) && folioOf(a.sku) > folioOf(b.sku))) ? a : b;
+function buildModels() {
+  if (models) return models;
+  const m = new Map();
+  for (const p of index.values()) {
+    if (!p.clase) continue;
+    const k = keyOf(p);
+    let o = m.get(k);
+    if (!o) m.set(k, o = {key: k, clase: p.clase, tipo: p.tipo, sexo: p.sexo, consig: p.consig || '', extra: extraOf(p), lots: [], exist: 0, sold: 0, last: p, mine: false, hay: ''});
+    o.lots.push(p); o.exist += Math.max(0, p.exist); if (p.comp > 0) o.sold += Math.max(0, p.comp - p.exist);
+    o.last = newer(p, o.last); if (p.capt && p.capt === cfg.who) o.mine = true;
+  }
+  for (const o of m.values()) {
+    o.desc = o.extra ? o.last.desc : '';
+    o.hay = U([o.tipo, o.extra, o.consig, ...o.lots.map(l => l.sku + ' ' + l.color + ' ' + l.talla)].join(' '));
+  }
+  return (models = m);
+}
+const mTitle = o => [o.tipo || o.clase, o.extra ? o.last.desc : ''].filter(Boolean).join(' · ');
+const mSub = o => [o.clase.charAt(0) + o.clase.slice(1).toLowerCase(), o.sexo && o.sexo !== 'NA' ? o.sexo.toLowerCase() : '', o.consig ? 'consigna ' + o.consig : ''].filter(Boolean).join(' · ');
+function drawRes() {
+  const M = buildModels();
+  const o = rd.key && M.get(rd.key);
+  if (rd.key && !o && !rd.lines.length) rd.key = null;
+  $('rsListView').hidden = !!rd.key; $('rsModelView').hidden = !rd.key;
+  if (rd.key) return drawModel(o || {key: rd.key, lots: [], exist: 0, sold: 0, tipo: '', clase: '', extra: '', consig: '', last: {}});
+  chips($('rsClase'), ['Todas', ...CLASES], rsF.clase || 'Todas', 'rsclase');
+  $('rsSort').value = rsF.sort; $('rsMine').checked = rsF.mine;
+  if (document.activeElement !== $('rsQ')) $('rsQ').value = rsF.q;
+  const q = U(rsF.q).split(/\s+/).filter(Boolean);
+  let L = [...M.values()].filter(o => (!rsF.clase || o.clase === rsF.clase) && (!rsF.mine || o.mine) && q.every(w => o.hay.includes(w)));
+  const by = {agot: (a, b) => (a.exist > 0) - (b.exist > 0) || b.sold - a.sold || String(b.last.fecha).localeCompare(String(a.last.fecha)),
+    vend: (a, b) => b.sold - a.sold || a.exist - b.exist, rec: (a, b) => String(b.last.fecha).localeCompare(String(a.last.fecha)) || folioOf(b.last.sku) - folioOf(a.last.sku)};
+  L.sort(by[rsF.sort]);
+  const n = L.length; L = L.slice(0, 60);
+  $('rsCount').textContent = !index.size ? 'El catálogo está vacío: conecta la app y actualiza el catálogo en Envíos.' : n > 60 ? `Mostrando 60 de ${n} modelos. Escribe para encontrar el tuyo.` : n + ' modelo(s)';
+  $('rsModels').innerHTML = L.map(o => {
+    const tallas = [...new Set(o.lots.map(l => l.talla).filter(Boolean))], colores = [...new Set(o.lots.map(l => l.color).filter(Boolean))];
+    return `<li class="pick" data-rsopen="${esc(o.key)}"><div><div class="t">${esc(mTitle(o))}</div><div class="s">${esc(mSub(o))} · ${tallas.length} talla(s) · ${colores.length} color(es) · ${o.lots.length} lote(s)</div></div>
+      <div class="n"><span class="stock${o.exist ? '' : ' z'}">${o.exist ? o.exist + ' pz' : 'Agotado'}</span><br><span class="mut">${o.sold ? 'vendidas ' + o.sold : '&nbsp;'}</span></div></li>`;
+  }).join('') || '<li class="empty">No encontré modelos con ese filtro. Si es algo que nunca habían comprado, usa "Producto nuevo".</li>';
+}
+function openModel(k) {
+  if (rd.key && rd.key !== k && rd.lines.length) return ask('¿Cambiar de modelo?', '<p>Tienes piezas sin guardar en el resurtido actual. Si cambias, se descartan.</p>', () => { setModel(k); }, 'Cambiar');
+  setModel(k);
+}
+function setModel(k) {
+  const o = buildModels().get(k); if (!o) return;
+  const ml = o.lots.filter(l => l.capt === cfg.who), mine = ml.length ? ml.reduce(newer) : null;
+  rd = {key: k, lines: [], origen: o.consig ? 'Consigna' : ((mine || o.last).origen || ''), fecha: today(), xt: [], xc: []};
+  putRd(); stopCam(); drawAlta(); window.scrollTo(0, 0);
+}
+function putRd() { put('rdraft', rd); }
+function cellLots(o, t, c) { return o.lots.filter(l => (l.talla || '') === t && (l.color || '') === c); }
+function suggestFor(o, t, c) {
+  const pick = arr => arr.length ? arr.reduce(newer) : null;
+  const cell = cellLots(o, t, c), meC = cell.filter(l => l.capt === cfg.who), me = o.lots.filter(l => l.capt === cfg.who);
+  const cs = pick(meC.filter(l => +l.costo > 0)) || pick(me.filter(l => +l.costo > 0)) || pick(cell.filter(l => +l.costo > 0)) || pick(o.lots.filter(l => +l.costo > 0));
+  const ps = pick(cell) || (o.lots.length ? o.lots.reduce(newer) : null);
+  return {costo: o.consig ? '' : (cs ? +cs.costo : ''), precio: ps ? +ps.precio : '', de: cs ? (cs.capt === cfg.who ? 'tu última compra' : 'la última compra de ' + (cs.capt || 'otra persona')) : ''};
+}
+function drawModel(o) {
+  $('rsTitle').textContent = mTitle(o) || 'Modelo'; $('rsSub').textContent = mSub(o);
+  $('rsFigs').innerHTML = [['Hay hoy', o.exist], ['Vendidas', o.sold], ['Lotes', o.lots.length], ['Precio actual', o.last && o.last.precio ? money(o.last.precio) : '—']]
+    .map(([a, b]) => `<div><b>${esc(b)}</b><span>${a}</span></div>`).join('');
+  const ord = (list, ref) => [...list].sort((a, b) => { const ia = ref.indexOf(a), ib = ref.indexOf(b); return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b); });
+  const T = ord([...new Set([...o.lots.map(l => l.talla || ''), ...rd.xt, ...rd.lines.map(l => l.t)])], CAT.tallas[o.clase] || []);
+  const C = ord([...new Set([...o.lots.map(l => l.color || ''), ...rd.xc, ...rd.lines.map(l => l.c)])], CAT.colores);
+  const q = (t, c) => rd.lines.filter(l => l.t === t && l.c === c).reduce((a, l) => a + l.pz, 0);
+  $('rsMx').innerHTML = `<thead><tr><th></th>${C.map(c => `<th>${esc(c || 'Sin color')}</th>`).join('')}</tr></thead><tbody>` + T.map(t => `<tr><th class="r">${esc(t || '—')}</th>${C.map(c => {
+    const ls = cellLots(o, t, c), ex = ls.reduce((a, l) => a + Math.max(0, l.exist), 0), n = q(t, c);
+    const cls = !ls.length ? 'no' : ex ? '' : 'z';
+    const tip = ls.length ? `${t} · ${c}: hay ${ex}` : `${t} · ${c}: nunca comprado`;
+    return `<td><button type="button" class="${cls}${n ? ' on' : ''}" data-rsadd="${esc(t)}" data-c="${esc(c)}" aria-label="${esc(tip)}${n ? ', agregar: ' + n : ''}">${ls.length ? ex : '+'}${n ? `<i>+${n}</i>` : ''}</button></td>`; }).join('')}</tr>`).join('') + '</tbody>';
+  const tl = (CAT.tallas[o.clase] || []).filter(x => !T.includes(x)), cl = CAT.colores.filter(x => !C.includes(x));
+  $('rsAddT').innerHTML = '<option value="">Elegir…</option>' + tl.map(x => `<option>${esc(x)}</option>`).join('');
+  $('rsAddC').innerHTML = '<option value="">Elegir…</option>' + cl.map(x => `<option>${esc(x)}</option>`).join('');
+  const lots = [...o.lots].sort((a, b) => newer(a, b) === a ? -1 : 1);
+  $('rsLots').innerHTML = lots.slice(0, 40).map(l => `<li><div><div class="t">${esc(l.sku)} · ${esc([l.talla, l.color].filter(Boolean).join(' · '))}</div>
+    <div class="s">${esc(l.capt || 'Sin capturista')}${l.fecha ? ' · ' + esc(fmtF(String(l.fecha))) : ''}${o.consig ? '' : ' · costo ' + (+l.costo > 0 ? money(l.costo) : '—')} · precio ${money(l.precio)}${l.local ? ' · <b>en este teléfono</b>' : ''}</div></div>
+    <div class="n"><span class="stock${l.exist > 0 ? '' : ' z'}">${l.exist > 0 ? 'quedan ' + l.exist : 'agotado'}</span></div></li>`).join('') + (lots.length > 40 ? `<li class="empty">… y ${lots.length - 40} lotes más.</li>` : '');
+  // líneas por resurtir
+  $('rsLines').innerHTML = rd.lines.map((l, i) => {
+    const mg = !o.consig && l.costo > 0 && l.precio > 0 ? Math.round((l.precio - l.costo) / l.precio * 100) : null;
+    return `<li><div><div class="t">${esc([l.t, l.c].filter(Boolean).join(' · ') || 'Pieza')}</div><div class="s">${l.de ? 'costo sugerido de ' + esc(l.de) : o.consig ? 'consigna ' + esc(o.consig) : 'sin compras anteriores: escribe el costo'}</div></div>
+    <div class="amt">${l.pz} pz${mg !== null ? `<br><span class="mut">margen ${mg}%</span>` : ''}</div>
+    <div class="ctl"><div class="stepper"><button type="button" class="btn" data-rsq="${i}" data-d="-1" aria-label="Menos">−</button><input value="${l.pz}" data-rspz="${i}" inputmode="numeric" aria-label="Piezas"><button type="button" class="btn" data-rsq="${i}" data-d="1" aria-label="Más">+</button></div>
+    ${o.consig ? '' : `<div><label for="rc${i}">Costo c/u</label><input id="rc${i}" data-rscosto="${i}" type="number" inputmode="decimal" value="${l.costo === '' ? '' : l.costo}" placeholder="0"></div>`}
+    <div><label for="rp${i}">Precio venta</label><input id="rp${i}" data-rsprecio="${i}" type="number" inputmode="decimal" value="${l.precio === '' ? '' : l.precio}" placeholder="0"></div>
+    <button type="button" class="btn ghost small" data-rsrm="${i}">Quitar</button></div></li>`; }).join('') || '<li class="empty">Toca una casilla de la tabla para agregar piezas de esa talla y color.</li>';
+  $('rsOrigenBox').hidden = !!o.consig;
+  const orig = ORIGEN.includes(rd.origen) || !rd.origen ? ORIGEN : [...ORIGEN, rd.origen];
+  if (!o.consig) chips($('rsOrigen'), orig, rd.origen, 'rsorigen');
+  if (document.activeElement !== $('rsFecha')) $('rsFecha').value = rd.fecha || today();
+  const pz = rd.lines.reduce((a, l) => a + l.pz, 0), inv = rd.lines.reduce((a, l) => a + l.pz * (+l.costo || 0), 0);
+  $('rsSave').disabled = !pz;
+  $('rsSave').textContent = pz ? `Guardar ${rd.lines.length} lote(s) · ${pz} pz` : 'Guardar resurtido';
+  $('rsHint').textContent = pz ? `Se crean ${rd.lines.length} SKU nuevos con folio desde ${cfg.next} a nombre de ${cfg.who}, y ${pz} etiqueta(s) por imprimir.${inv ? ' Inversión: ' + money(inv) + '.' : ''}` : '';
+}
+function rsAdd(t, c) {
+  const o = buildModels().get(rd.key) || {lots: [], consig: ''};
+  const l = rd.lines.find(x => x.t === t && x.c === c);
+  if (l) l.pz++; else rd.lines.push({t, c, pz: 1, ...suggestFor(o, t, c)});
+  if (navigator.vibrate) navigator.vibrate(30);
+  putRd(); drawAlta();
+}
+function rsScan(code) {
+  const p = index.get(U(code));
+  if (!p) return toast('No encuentro ' + code + ' en el catálogo');
+  stopCam(); openModel(keyOf(p)); toast('Modelo de ' + p.sku);
+}
+function saveRes() {
+  const M = buildModels(), o = M.get(rd.key);
+  if (!o) return;
+  let e = '';
+  if (!o.consig && !rd.origen) e = 'Elige dónde se compró.';
+  for (const l of rd.lines) {
+    if (!(l.pz > 0)) e = e || 'Revisa las piezas.';
+    if (!o.consig && !(+l.costo > 0)) e = e || `Falta el costo de ${[l.t, l.c].filter(Boolean).join(' · ')}.`;
+    if (!(+l.precio > 0)) e = e || `Falta el precio de ${[l.t, l.c].filter(Boolean).join(' · ')}.`;
+  }
+  $('rsErr').textContent = e; if (e) return;
+  const skus = [];
+  for (const l of rd.lines) {
+    let folio = cfg.next; while (folios.has(folio)) folio++;
+    const row = toProdRow({clase: o.clase, tipo: o.tipo, sexo: o.sexo || 'NA', talla: l.t, color: l.c, desc: o.desc, origen: o.consig ? 'Consigna' : rd.origen, consig: o.consig,
+      fecha: rd.fecha || today(), pzas: l.pz, costo: o.consig ? '' : +l.costo, precio: +l.precio}, folio, uid());
+    altas.push({...row, sent: false}); out.push({kind: 'productos', row});
+    labels.push({sku: row.SKU, n: row['Piezas compradas']});
+    folios.add(folio); cfg.next = folio + 1; skus.push(row.SKU);
+  }
+  const pz = rd.lines.reduce((a, l) => a + l.pz, 0);
+  rd.lines = []; rd.xt = []; rd.xc = [];
+  put('altas', altas); put('out', out); put('labels', labels); put('cfg', cfg); putRd();
+  rebuildIndex(); drawNav(); drawAlta(); sync();
+  toast(`Resurtido guardado: ${skus.length} lote(s), ${pz} etiqueta(s) por imprimir`);
+}
+$('rsQ').addEventListener('input', e => { rsF.q = e.target.value; drawRes(); });
+$('rsQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const p = index.get(U(e.target.value)); if (p) { e.target.value = ''; rsF.q = ''; openModel(keyOf(p)); } } });
+$('rsSort').addEventListener('change', e => { rsF.sort = e.target.value; drawRes(); });
+$('rsMine').addEventListener('change', e => { rsF.mine = e.target.checked; drawRes(); });
+$('rsCam').onclick = () => camMode === 'res' ? stopCam() : startCam('res');
+$('rsBack').onclick = () => {
+  const back = () => { rd = {key: null, lines: [], origen: '', fecha: '', xt: [], xc: []}; putRd(); drawAlta(); window.scrollTo(0, 0); };
+  if (rd.lines.length) return ask('¿Salir sin guardar?', '<p>Las piezas que agregaste a este resurtido se descartan.</p>', back, 'Salir');
+  back();
+};
+$('rsClear').onclick = () => { if (!rd.lines.length) return; rd.lines = []; rd.xt = []; rd.xc = []; putRd(); drawAlta(); };
+$('rsSave').onclick = saveRes;
+$('rsFecha').addEventListener('input', e => { rd.fecha = e.target.value; putRd(); });
+$('rsAddT').addEventListener('change', e => { if (e.target.value) { rd.xt.push(e.target.value); putRd(); drawAlta(); } });
+$('rsAddC').addEventListener('change', e => { if (e.target.value) { rd.xc.push(e.target.value); putRd(); drawAlta(); } });
 
 /* =========================================================== ETIQUETAS */
 function lblHtml(p) {
@@ -603,9 +779,16 @@ $('cfDev').addEventListener('change', e => { cfg.device = e.target.value.trim();
 
 /* =========================================================== eventos globales */
 document.addEventListener('click', ev => {
+  const li = ev.target.closest('[data-rsopen]'); if (li) return openModel(li.dataset.rsopen);
   const b = ev.target.closest('button'); if (!b) return;
   const ds = b.dataset;
   if (ds.nav) return go(ds.nav);
+  if (ds.amode) { amode = ds.amode; put('amode', amode); stopCam(); drawAlta(); return; }
+  if (ds.rsadd !== undefined) return rsAdd(ds.rsadd, ds.c);
+  if (ds.rsq !== undefined) { const l = rd.lines[+ds.rsq]; l.pz += +ds.d; if (l.pz < 1) rd.lines.splice(+ds.rsq, 1); putRd(); drawAlta(); return; }
+  if (ds.rsrm !== undefined) { rd.lines.splice(+ds.rsrm, 1); putRd(); drawAlta(); return; }
+  if (ds.f === 'rsclase') { rsF.clase = ds.v === 'Todas' ? '' : ds.v; drawRes(); return; }
+  if (ds.f === 'rsorigen') { rd.origen = ds.v; putRd(); drawAlta(); return; }
   if (ds.f) {
     const f = ds.f, v = ds.v;
     draft[f] = draft[f] === v && f !== 'clase' ? null : v;
@@ -651,6 +834,9 @@ document.addEventListener('change', ev => {
   if (d.pz !== undefined) { cart[+d.pz].pz = Math.max(1, parseInt(t.value) || 1); saveCart(); drawVenta(); }
   if (d.pr !== undefined) { cart[+d.pr].precio = Math.max(0, +t.value || 0); saveCart(); drawVenta(); }
   if (d.ds !== undefined) { cart[+d.ds].dsc = Math.max(0, +t.value || 0); saveCart(); drawVenta(); }
+  if (d.rspz !== undefined) { rd.lines[+d.rspz].pz = Math.max(1, parseInt(t.value) || 1); putRd(); drawAlta(); }
+  if (d.rscosto !== undefined) { rd.lines[+d.rscosto].costo = t.value === '' ? '' : Math.max(0, +t.value || 0); rd.lines[+d.rscosto].de = ''; putRd(); drawAlta(); }
+  if (d.rsprecio !== undefined) { rd.lines[+d.rsprecio].precio = t.value === '' ? '' : Math.max(0, +t.value || 0); putRd(); drawAlta(); }
   if (d.ln !== undefined) { labels[+d.ln].n = Math.max(1, parseInt(t.value) || 1); put('labels', labels); drawNav(); drawLabels(); }
 });
 window.addEventListener('online', () => sync());

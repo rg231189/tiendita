@@ -129,6 +129,24 @@ label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .scrollx{overflow-x:auto}
 @media(max-width:799px){nav.tabs button{font-size:12.5px;padding:6px 4px}}
+/* resurtir */
+.ahead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:8px}.ahead h1{margin:4px 0}
+.seg{display:inline-flex;background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:3px;gap:3px}
+.seg button{min-height:42px;padding:6px 16px;border:0;border-radius:11px;background:none;color:var(--mut);font:700 15px inherit;font-family:inherit;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--tag);color:#fff}
+.rsbar{display:flex;flex-wrap:wrap;align-items:end;gap:10px 16px;margin-top:10px}.rsbar>div{flex:1 1 12em}
+.list li.pick{cursor:pointer}.list li.pick:hover{background:color-mix(in srgb,var(--tag) 5%,transparent)}
+.list button.rowbtn{all:unset;display:contents;cursor:pointer}
+.stock{font-weight:800}.stock.z{color:var(--warn)}
+.mx{border-collapse:separate;border-spacing:4px;font-variant-numeric:tabular-nums}
+.mx th{font-size:13px;color:var(--mut);font-weight:600;padding:2px 4px;white-space:nowrap}
+.mx th.r{text-align:right}
+.mx td{padding:0}
+.mx button{position:relative;width:58px;min-height:50px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:800 17px inherit;font-family:inherit;cursor:pointer}
+.mx button.z{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
+.mx button.no{border-style:dashed;color:var(--mut);font-weight:500}
+.mx button.on{border-color:var(--tag);box-shadow:inset 0 0 0 1.5px var(--tag)}
+.mx button i{position:absolute;top:-8px;right:-6px;background:var(--tag);color:#fff;font:700 12px/1 inherit;font-style:normal;padding:4px 6px;border-radius:9px}
 #print{display:none}
 @media print{
   body>*:not(#print){display:none!important}
@@ -225,9 +243,12 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 
   <!-- ALTA -->
   <section id="v-alta" data-view="alta" hidden>
+    <div class="ahead"><h1>Alta de productos</h1>
+      <div class="seg" role="group" aria-label="Tipo de captura"><button type="button" data-amode="nuevo">Producto nuevo</button><button type="button" data-amode="resurtir">Resurtir</button></div>
+    </div>
+    <div id="altaNuevo">
     <div class="cols">
       <div>
-        <h1>Alta de productos</h1>
         <div class="tagbox"><div class="tag" aria-live="polite">
           <div class="cons" id="tCons" hidden>Consigna</div>
           <div class="sku" id="tSku">—</div>
@@ -278,6 +299,50 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
         <h2>Capturados en este teléfono</h2>
         <div class="figs" id="altaFigs"></div>
         <ul class="list" id="altaList"></ul>
+      </div>
+    </div>
+    </div>
+
+    <!-- RESURTIR -->
+    <div id="altaRes" hidden>
+      <div id="rsListView">
+        <p class="mut" style="margin-top:0">Busca el modelo que volviste a comprar, toca las tallas y colores y guarda. Cada compra se guarda como lote nuevo con su propio costo, su SKU y su etiqueta.</p>
+        <div class="skuin"><input id="rsQ" type="search" placeholder="Modelo, tipo, color o SKU de la etiqueta" autocomplete="off" aria-label="Buscar modelo"><button class="btn" type="button" id="rsCam">Escanear</button></div>
+        <div class="scan" id="rsScanBox" hidden style="margin-top:10px"><div id="reader2"></div></div>
+        <div class="chips" id="rsClase" style="margin-top:10px"></div>
+        <div class="rsbar">
+          <div><label for="rsSort">Ordenar</label><select id="rsSort"><option value="agot">Agotados primero</option><option value="vend">Más vendidos</option><option value="rec">Comprados hace poco</option></select></div>
+          <label class="toggle"><input type="checkbox" id="rsMine"> Solo lo que compré yo</label>
+        </div>
+        <p class="hint" id="rsCount"></p>
+        <ul class="list" id="rsModels"></ul>
+      </div>
+      <div id="rsModelView" hidden>
+        <button type="button" class="btn ghost small" id="rsBack">← Volver a la lista</button>
+        <div class="cols" style="margin-top:10px">
+          <div>
+            <h2 id="rsTitle" style="font-size:22px;margin:0"></h2>
+            <p class="mut" id="rsSub" style="margin:2px 0 8px"></p>
+            <div class="figs" id="rsFigs"></div>
+            <h2>Toca para agregar piezas <small>el número es lo que hay hoy</small></h2>
+            <div class="scrollx"><table class="mx" id="rsMx"></table></div>
+            <div class="rsbar">
+              <div><label for="rsAddT">+ talla nueva</label><select id="rsAddT"></select></div>
+              <div><label for="rsAddC">+ color nuevo</label><select id="rsAddC"></select></div>
+            </div>
+            <h2 style="margin-top:18px">Lotes de este modelo</h2>
+            <ul class="list" id="rsLots"></ul>
+          </div>
+          <div class="stick card">
+            <h2>Por resurtir</h2>
+            <ul class="lines" id="rsLines"></ul>
+            <div id="rsOrigenBox"><label style="margin-top:10px">Dónde se compró</label><div class="chips" id="rsOrigen"></div></div>
+            <div class="row" style="margin-top:10px"><div><label for="rsFecha">Fecha de compra</label><input id="rsFecha" type="date"></div></div>
+            <p class="hint" id="rsHint"></p>
+            <p class="err" id="rsErr" role="alert"></p>
+            <div class="actions"><button class="btn main" type="button" id="rsSave" style="flex:1">Guardar resurtido</button><button class="btn ghost" type="button" id="rsClear">Vaciar</button></div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
