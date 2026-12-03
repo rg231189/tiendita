@@ -7,7 +7,7 @@ const CLASES = ['ROPA', 'MAQUILLAJE', 'PAPELERIA', 'HOGAR', 'ACCESORIOS', 'VARIO
 const SEXO = ['MUJER', 'HOMBRE', 'UNISEX', 'NIÑA', 'NIÑO', 'JUVENIL', 'NA'];
 const ORIGEN = ['Centro', 'Canal del Norte', 'Agrícola', 'Pino Suarez', 'Chiconcuac', 'Aditivo'];
 const PAGO = ['Efectivo', 'Tarjeta', 'Transferencia', 'Apartado'];
-const WHO = {Edith: 20001, Vicente: 30001, 'Raúl': 40001, Otro: 50001};
+const WHO = {Edith: 20001, Vicente: 30001, 'La_Tiendita': 40001, Otro: 50001};
 const PROD_COLS = ['ID', 'Folio', 'SKU', 'Descripción', 'Clase', 'Tipo', 'Sexo', 'Talla / Unidad', 'Color', 'Origen', 'Consignatario', 'Fecha alta', 'Piezas compradas', 'Costo unitario', 'Precio venta', 'Capturista'];
 const VENTA_COLS = ['ID', 'Ticket', 'Fecha', 'SKU', 'Piezas', 'Precio cobrado', 'Descuento', 'Devolución', 'Vendedora', 'Forma de pago', 'Notas', 'Dispositivo'];
 const OTHER = '__otro';
@@ -24,6 +24,7 @@ const get = (k, d) => { try { const v = localStorage.getItem('td_' + k); return 
 const put = (k, v) => { try { localStorage.setItem('td_' + k, JSON.stringify(v)); } catch (e) { mem[k] = v; toast('No se pudo guardar en el teléfono. Exporta tus pendientes.'); } };
 
 let cfg = get('cfg', {url: '', token: '', device: '', who: 'Edith', next: 20001, shop: 'La Esquinita de la Moda', vend: '', fmt: 'thermal'});
+if (cfg.who === 'Raúl') { cfg.who = 'La_Tiendita'; put('cfg', cfg); } // se renombró la capturista
 let cat = get('cat', {productos: [], vendedoras: [], consignatarios: [], maxFolio: {}, hora: null});
 let out = get('out', []);           // [{kind:'productos'|'ventas', row}]
 let ventas = get('ventas', []);     // historial local de ventas (30 días): row + sent
