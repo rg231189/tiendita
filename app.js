@@ -6,10 +6,12 @@ const CAT = window.CATALOGO;
 const CLASES = ['ROPA', 'MAQUILLAJE', 'PAPELERIA', 'HOGAR', 'ACCESORIOS', 'VARIOS'];
 const SEXO = ['MUJER', 'HOMBRE', 'UNISEX', 'NIÑA', 'NIÑO', 'JUVENIL', 'NA'];
 const ORIGEN = ['Centro', 'Canal del Norte', 'Agrícola', 'Pino Suarez', 'Chiconcuac', 'Aditivo'];
-const PAGO = ['Efectivo', 'Tarjeta', 'Transferencia', 'Apartado'];  // "Apartado" = venta de un apartado liquidado (ya se cobró en abonos)
+const PAGO = ['Efectivo', 'Tarjeta', 'Transferencia', 'Apartado', 'Cambio'];  // "Cambio" = cambio de mercancía sin dinero de por medio  // "Apartado" = venta de un apartado liquidado (ya se cobró en abonos)
 const PAGO_V = ['Efectivo', 'Tarjeta', 'Transferencia'];            // formas para cobrar y abonar
 const APART_COLS = ['ID', 'Folio', 'Fecha', 'Cliente', 'Teléfono', 'Vence', 'Detalle', 'Total', 'Vendedora', 'Estado', 'Fecha cierre', 'Ticket', 'Dispositivo', 'Rev'];
 const PLAZO_APARTADO = 30; // días naturales
+const PLAZO_CAMBIO = 7;     // días naturales desde la compra
+const PAGO_LBL = {Apartado: 'Apartados liquidados (ya cobrados en abonos)', Cambio: 'Cambios sin diferencia'};
 const WHO = {Edith: 20001, Vicente: 30001, 'La_Tiendita': 40001, Otro: 50001};
 const PROD_COLS = ['ID', 'Folio', 'SKU', 'Descripción', 'Clase', 'Tipo', 'Sexo', 'Talla / Unidad', 'Color', 'Origen', 'Consignatario', 'Fecha alta', 'Piezas compradas', 'Costo unitario', 'Precio venta', 'Capturista'];
 const VENTA_COLS = ['ID', 'Ticket', 'Fecha', 'SKU', 'Piezas', 'Precio cobrado', 'Descuento', 'Devolución', 'Vendedora', 'Forma de pago', 'Notas', 'Dispositivo'];
@@ -128,8 +130,9 @@ function saveCart() { put('cart', cart); }
 function drawVender() {
   document.querySelectorAll('[data-vmode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.vmode === vmode));
   const n = apart.filter(a => a.estado === 'Abierto').length; $('apN').textContent = n ? '(' + n + ')' : '';
-  $('vVender').hidden = vmode !== 'vender'; $('vApart').hidden = vmode !== 'apart';
-  if (vmode === 'apart') { stopCam(); drawApart(); } else drawVenta();
+  $('vVender').hidden = vmode !== 'vender'; $('vApart').hidden = vmode !== 'apart'; $('vCambio').hidden = vmode !== 'cambio';
+  if (vmode !== 'vender' && camMode === 'vender') stopCam();
+  if (vmode === 'apart') drawApart(); else if (vmode === 'cambio') drawCambio(); else drawVenta();
 }
 const lineTotal = l => l.pz * l.precio - (l.dsc || 0);
 function drawVenta() {
@@ -168,11 +171,11 @@ function drawVenta() {
     ${x.sent ? '' : `<div class="ops"><button type="button" class="btn small ghost" data-cancel="${esc(k)}">Cancelar ticket</button></div>`}</li>`).join('') || '<li class="empty">Todavía no hay ventas hoy.</li>';
 }
 const devCode = () => ((cfg.device || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || cfg.devId).toUpperCase();
-function newTicket() {
+function newTicket(pre = 'T') {
   const t = today();
   if (st.seqDay !== t) { st.seqDay = t; st.seq = 0; }
   st.seq++; put('st', st);
-  return `T-${devCode()}-${t.replace(/-/g, '').slice(2)}-${String(st.seq).padStart(3, '0')}`;
+  return `${pre}-${devCode()}-${t.replace(/-/g, '').slice(2)}-${String(st.seq).padStart(3, '0')}`;
 }
 function cobrar() {
   if (!cart.length) return;
@@ -215,7 +218,9 @@ function suggest(q, el, attr) {
 // cámara
 let cam = null, camMode = null, lastCode = '', lastAt = 0;
 const CAMS = {vender: {reader: 'reader', box: 'scanBox', btn: 'camBtn', txt: 'Escanear con cámara', on: c => cartAdd(c, true)},
-  res: {reader: 'reader2', box: 'rsScanBox', btn: 'rsCam', txt: 'Escanear', on: c => rsScan(c)}};
+  res: {reader: 'reader2', box: 'rsScanBox', btn: 'rsCam', txt: 'Escanear', on: c => rsScan(c)},
+  cbR: {reader: 'reader3', box: 'cbScanBox', btn: 'cbCamR', txt: 'Escanear la que regresa', on: c => { stopCam(); $('cbQ').value = c; cbBuscar(c); }},
+  cbN: {reader: 'reader3', box: 'cbScanBox', btn: 'cbCamN', txt: 'Escanear la nueva', on: c => cbAddNew(c, true)}};
 async function startCam(m = 'vender') {
   if (!window.Html5Qrcode) { toast('El lector no cargó. Abre la app con internet una vez.'); return; }
   if (cam) await stopCam();
@@ -239,6 +244,134 @@ $('csvHoy').onclick = () => {
   saveCsv(`ventas_${(cfg.device || 'app').replace(/\s+/g, '_')}_${t}.csv`, VENTA_COLS, hoy);
 };
 
+
+/* =========================================================== CAMBIO DE MERCANCÍA
+   Reglas: no se devuelve dinero; plazo de 7 días (fuera de plazo o sin ticket requiere quién autorizó);
+   la comisión original no se quita y el ticket de cambio (C-…) no genera comisión.
+   Se registra un ticket C-… con las piezas que regresan en negativo y las nuevas en positivo:
+   el total del ticket es la diferencia que paga el cliente. Si lo nuevo cuesta menos, la diferencia se queda en la tienda. */
+let cb = get('cambio', {ret: [], nue: [], forma: 'Efectivo', found: []});
+const cbSaveSt = () => put('cambio', cb);
+const diasDesde = f => -diasA(f);
+async function cbBuscar(q) {
+  q = String(q || '').trim().toUpperCase(); if (!q) return;
+  $('cbMsg').textContent = 'Buscando…';
+  // [ticket, fecha, sku, piezas, precio pagado c/u, vendedora, forma, descripción, ya cambiadas]
+  const loc = ventas.filter(v => v.Piezas > 0 && (String(v.SKU).toUpperCase() === q || String(v.Ticket).toUpperCase() === q))
+    .map(v => [v.Ticket, v.Fecha, String(v.SKU).toUpperCase(), v.Piezas, Math.round((+v['Precio cobrado'] - (+v.Descuento || 0) / v.Piezas) * 100) / 100, v.Vendedora, v['Forma de pago'], '', 0]);
+  let srv = [], err = '';
+  if (cfg.url && navigator.onLine) {
+    try { const j = await (await fetch(cfg.url + (cfg.url.includes('?') ? '&' : '?') + 'accion=venta&q=' + encodeURIComponent(q) + '&token=' + encodeURIComponent(cfg.token))).json(); if (j.ok) srv = j.ventas || []; else err = j.error || ''; }
+    catch (e) { err = 'no se pudo consultar la hoja'; }
+  } else err = 'sin internet: solo busco en las ventas de este teléfono';
+  const m = new Map(); for (const r of [...loc, ...srv]) m.set(r[0] + '|' + r[2], r);
+  cb.found = [...m.values()].sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+  cb.q = q; cbSaveSt();
+  $('cbMsg').textContent = cb.found.length ? (err ? 'Ojo: ' + err + '.' : '') : `No encontré ventas de ${q}${err ? ' (' + err + ')' : ''}.`;
+  drawCambio();
+}
+function cbPick(i) {
+  const r = cb.found[i]; if (!r) return;
+  const p = index.get(r[2]) || {};
+  const ya = cb.ret.filter(x => x.ticket === r[0] && x.sku === r[2]).reduce((a, x) => a + x.pz, 0);
+  const max = r[3] - r[8] - ya;
+  if (max <= 0) return toast('Esas piezas ya se cambiaron');
+  const ex = cb.ret.find(x => x.ticket === r[0] && x.sku === r[2]);
+  if (ex) ex.pz++; else cb.ret.push({sku: r[2], d: p.sku ? label(p) : (r[7] || r[2]), talla: p.talla || '', pz: 1, max: r[3] - r[8], precio: r[4], ticket: r[0], fecha: r[1], vend: r[5], consig: p.consig || ''});
+  cb.found = []; cb.q = ''; $('cbQ').value = ''; $('cbMsg').textContent = ''; cbSaveSt(); drawCambio();
+}
+function cbSinTicket() {
+  const q = cb.q || '', p = index.get(q);
+  if (!p) return toast('Ese SKU no está en el catálogo');
+  cb.ret.push({sku: p.sku, d: label(p), talla: p.talla || '', pz: 1, max: 99, precio: +p.precio, ticket: '', fecha: '', vend: '', consig: p.consig || '', sinTicket: true});
+  cb.found = []; cb.q = ''; $('cbQ').value = ''; $('cbMsg').textContent = ''; cbSaveSt(); drawCambio();
+}
+function cbAddNew(sku, fromCam) {
+  sku = String(sku || '').trim().toUpperCase(); if (!sku) return;
+  const p = index.get(sku);
+  if (!p) return toast('No encuentro ' + sku + ' en el catálogo');
+  const ex = cb.nue.find(l => l.sku === sku);
+  if (ex) ex.pz++; else cb.nue.push({sku, d: label(p), talla: p.talla || '', precio: p.precio, lista: p.precio, pz: 1, dsc: 0, consig: p.consig || ''});
+  if (navigator.vibrate) navigator.vibrate(60);
+  const left = p.exist - (p.apart || 0) - cb.nue.filter(l => l.sku === sku).reduce((a, l) => a + l.pz, 0);
+  toast((fromCam ? 'Escaneado ' : 'Agregado ') + sku + (left < 0 ? (p.apart ? ' · OJO: está apartada' : ' · sin existencia registrada') : ''));
+  $('cbNew').value = ''; cbSaveSt(); drawCambio();
+}
+function cbCalc() {
+  const A = Math.round(cb.ret.reduce((a, l) => a + l.pz * l.precio, 0) * 100) / 100;
+  const B = Math.round(cb.nue.reduce((a, l) => a + lineTotal(l), 0) * 100) / 100;
+  const fuera = cb.ret.filter(l => l.sinTicket || (l.fecha && diasDesde(l.fecha) > PLAZO_CAMBIO));
+  return {A, B, dif: Math.round((B - A) * 100) / 100, fuera};
+}
+function drawCambio() {
+  const vs = cat.vendedoras && cat.vendedoras.length ? cat.vendedoras : ['Vendedora 1'];
+  if ($('cbVend').dataset.k !== vs.join('|')) { $('cbVend').innerHTML = vs.map(v => `<option>${esc(v)}</option>`).join(''); $('cbVend').dataset.k = vs.join('|'); }
+  $('cbVend').value = vs.includes(cfg.vend) ? cfg.vend : vs[0];
+  $('cbFound').innerHTML = cb.found.map((r, i) => {
+    const d = r[1] ? diasDesde(r[1]) : null, libres = r[3] - r[8];
+    return `<li><div><div class="t">${esc(tnum(r[0]) ? r[0] : 'Sin ticket')} · ${esc(r[2])}</div><div class="s">${r[1] ? esc(fmtF(r[1])) + ' · hace ' + d + ' día(s)' : ''} · ${esc(r[5] || 'sin vendedora')} · ${r[3]} pz a ${money(r[4])} c/u${r[8] ? ' · ya cambiadas ' + r[8] : ''}</div>
+      ${d !== null && d > PLAZO_CAMBIO ? `<div class="warnline">Fuera de plazo (${PLAZO_CAMBIO} días)</div>` : ''}</div>
+      <div class="n">${libres > 0 ? `<button type="button" class="btn small main" data-cbpick="${i}">Regresa esta</button>` : '<span class="badge">Ya se cambió</span>'}</div></li>`;
+  }).join('') + (cb.q && !cb.found.length && index.has(cb.q) ? `<li><div><div class="t">${esc(cb.q)} · ${esc(label(index.get(cb.q)))}</div><div class="s">Sin ticket: se toma el precio de lista ${money(index.get(cb.q).precio)} y necesita autorización.</div></div><div class="n"><button type="button" class="btn small" data-cbsin="1">Registrar sin ticket</button></div></li>` : '');
+  $('cbRet').innerHTML = cb.ret.map((l, i) => `<li><div><div class="t">↩ ${esc(l.d)}</div><div class="s">${esc(l.sku)}${l.talla ? ' · ' + esc(l.talla) : ''} · ${l.sinTicket ? 'sin ticket' : esc(l.ticket) + ' · ' + esc(fmtF(l.fecha)) + ' · ' + esc(l.vend || '')}</div></div>
+    <div class="amt">− ${money(l.pz * l.precio)}</div>
+    <div class="ctl"><div class="stepper"><button type="button" class="btn" data-cbrq="${i}" data-d="-1" aria-label="Menos">−</button><input value="${l.pz}" readonly aria-label="Piezas" style="width:52px"><button type="button" class="btn" data-cbrq="${i}" data-d="1" aria-label="Más">+</button></div>
+    <span class="mut">${money(l.precio)} c/u pagado</span><button type="button" class="btn ghost small" data-cbrrm="${i}">Quitar</button></div></li>`).join('') || (cb.found.length ? '' : '<li class="empty">Escanea la etiqueta de la pieza que regresa o escribe el número de ticket.</li>');
+  $('cbNue').innerHTML = cb.nue.map((l, i) => `<li><div><div class="t">${esc(l.d)}</div><div class="s">${esc(l.sku)}${l.talla ? ' · ' + esc(l.talla) : ''}${l.consig ? ' · consigna ' + esc(l.consig) : ''}</div></div>
+    <div class="amt">${money(lineTotal(l))}</div>
+    <div class="ctl"><div class="stepper"><button type="button" class="btn" data-cbnq="${i}" data-d="-1" aria-label="Menos">−</button><input value="${l.pz}" readonly aria-label="Piezas" style="width:52px"><button type="button" class="btn" data-cbnq="${i}" data-d="1" aria-label="Más">+</button></div>
+    <div><label for="cbp${i}">Precio c/u</label><input id="cbp${i}" data-cbpr="${i}" type="number" inputmode="decimal" value="${l.precio}"></div>
+    <button type="button" class="btn ghost small" data-cbnrm="${i}">Quitar</button></div></li>`).join('') || '<li class="empty">Agrega la pieza que se lleva a cambio.</li>';
+  const c = cbCalc();
+  $('cbSum').innerHTML = `<div class="cbsum"><span>Regresa</span><b>${money(c.A)}</b><span>Se lleva</span><b>${money(c.B)}</b>
+    <span class="big">${c.dif > 0 ? 'Paga el cliente' : c.dif < 0 ? 'Diferencia' : 'Diferencia'}</span><b class="big">${money(Math.abs(c.dif))}</b></div>
+    ${c.dif < 0 && cb.nue.length ? `<div class="cbnote">Lo nuevo cuesta ${money(-c.dif)} menos. No se devuelve dinero: esa diferencia se queda en la tienda. Si prefiere, puede agregar otra pieza.</div>` : ''}
+    ${c.fuera.length ? `<div class="cbnote">${c.fuera.some(l => l.sinTicket) ? 'Hay piezas sin ticket. ' : ''}${c.fuera.some(l => !l.sinTicket) ? `Hay piezas de hace más de ${PLAZO_CAMBIO} días. ` : ''}Solo con autorización.</div>` : ''}`;
+  $('cbFormaBox').hidden = !(c.dif > 0);
+  if (c.dif > 0) $('cbForma').innerHTML = PAGO_V.map(p => `<button type="button" class="chip" data-cbforma="${p}" aria-pressed="${p === cb.forma}">${p}</button>`).join('');
+  $('cbAutBox').hidden = !c.fuera.length;
+  $('cbSave').disabled = !cb.ret.length || !cb.nue.length;
+  $('cbSave').textContent = !cb.ret.length || !cb.nue.length ? 'Registrar cambio' : c.dif > 0 ? 'Registrar cambio y cobrar ' + money(c.dif) : 'Registrar cambio';
+}
+function cbGuardar() {
+  const c = cbCalc(), aut = $('cbAut').value.trim(), mot = $('cbMot').value, vend = $('cbVend').value;
+  const e = !cb.ret.length ? 'Falta la pieza que regresa.' : !cb.nue.length ? 'Falta la pieza que se lleva.' : c.fuera.length && !aut ? 'Escribe quién autorizó el cambio.' : '';
+  $('cbErr').textContent = e; if (e) return;
+  ask('¿Registrar el cambio?', `<p>Regresa ${money(c.A)} · se lleva ${money(c.B)}.</p><p><b>${c.dif > 0 ? 'Cobrar ' + money(c.dif) + ' en ' + esc(cb.forma) : c.dif < 0 ? 'No se devuelve dinero (' + money(-c.dif) + ' quedan en la tienda)' : 'Sin diferencia'}</b></p>`, () => {
+    const t = today(), ticket = newTicket('C'), hora = new Date().toTimeString().slice(0, 5);
+    const forma = c.dif > 0 ? cb.forma : 'Cambio';
+    cfg.vend = vend; put('cfg', cfg);
+    const origen = [...new Set(cb.ret.map(l => l.ticket || '(sin ticket)'))].join(', ');
+    const extra = (aut ? ' · autorizó ' + aut : '') + (c.dif < 0 ? ' · diferencia a favor de la tienda ' + money(-c.dif) : '');
+    // si lo nuevo cuesta menos, se reduce el valor que se reconoce de lo que regresa (así el ticket queda en $0)
+    let falta = c.dif < 0 ? -c.dif : 0;
+    const rows = [];
+    cb.ret.forEach((l, i) => {
+      let unit = l.precio;
+      if (falta > 0) {
+        const share = i === cb.ret.length - 1 ? falta : Math.round((-c.dif) * (l.pz * l.precio / c.A) * 100) / 100;
+        const red = Math.min(share, falta, l.pz * l.precio); unit = Math.round((l.precio - red / l.pz) * 10000) / 10000; falta = Math.round((falta - red) * 100) / 100;
+      }
+      rows.push({ID: uid(), Ticket: ticket, Fecha: t, SKU: l.sku, Piezas: -l.pz, 'Precio cobrado': unit, Descuento: '', 'Devolución': '', Vendedora: vend, 'Forma de pago': forma,
+        Notas: `Cambio de ${l.ticket || '(sin ticket)'} · regresa · ${mot}${extra}`, Dispositivo: cfg.device || ''});
+    });
+    cb.nue.forEach(l => rows.push({ID: uid(), Ticket: ticket, Fecha: t, SKU: l.sku, Piezas: l.pz, 'Precio cobrado': l.precio, Descuento: l.dsc || '', 'Devolución': '', Vendedora: vend, 'Forma de pago': forma,
+      Notas: `Cambio de ${origen} · se lleva`, Dispositivo: cfg.device || ''}));
+    rows.forEach(r => { ventas.push({...r, sent: false, hora}); out.push({kind: 'ventas', row: r}); });
+    cb = {ret: [], nue: [], forma: 'Efectivo', found: [], q: ''}; $('cbAut').value = '';
+    put('ventas', ventas); put('out', out); cbSaveSt(); rebuildIndex(); drawNav(); drawVender(); sync();
+    toast('Cambio ' + tnum(ticket) + ' registrado' + (c.dif > 0 ? ' · cobrar ' + money(c.dif) : ''));
+  }, 'Registrar');
+}
+$('cbBuscar').onclick = () => cbBuscar($('cbQ').value);
+$('cbQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cbBuscar(e.target.value); } });
+$('cbNewAdd').onclick = () => cbAddNew($('cbNew').value);
+$('cbNew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cbAddNew(e.target.value); } });
+$('cbCamR').onclick = () => camMode === 'cbR' ? stopCam() : startCam('cbR');
+$('cbCamN').onclick = () => camMode === 'cbN' ? stopCam() : startCam('cbN');
+$('cbSave').onclick = cbGuardar;
+$('cbClear').onclick = () => { cb = {ret: [], nue: [], forma: 'Efectivo', found: [], q: ''}; $('cbMsg').textContent = ''; $('cbErr').textContent = ''; cbSaveSt(); drawCambio(); };
+$('cbVend').addEventListener('change', e => { cfg.vend = e.target.value; put('cfg', cfg); });
 
 /* =========================================================== APARTADOS
    Reglas: plazo de 30 días naturales, sin anticipo mínimo. Las piezas quedan reservadas (no se venden).
@@ -458,7 +591,7 @@ function corteLocal() {
 function difTxt(d) { if (d === null) return 'Falta contar el efectivo'; if (Math.abs(d) < 0.5) return 'Cuadra exacto'; return d > 0 ? 'Sobran ' + money(d) : 'Faltan ' + money(-d); }
 function corteTexto(c) {
   const L = [`*Corte de caja · ${cfg.shop || 'Tiendita'}*`, `Fecha: ${fmtF(c.fecha)} · Dispositivo: ${cfg.device || cfg.devId}` + (c.vend ? ` · Vendedora: ${c.vend}` : ''),
-    `Tickets: ${c.ts.length} · Piezas: ${c.pz}`, ...PAGO.map(p => `${p === 'Apartado' ? 'Apartados liquidados (ya cobrados en abonos)' : p}: ${money(c.pago[p] || 0)}`), `*Total vendido: ${money(c.total)}*`];
+    `Tickets: ${c.ts.length} · Piezas: ${c.pz}`, ...PAGO.filter(p => p !== 'Cambio' || c.pago.Cambio).map(p => `${PAGO_LBL[p] || p}: ${money(c.pago[p] || 0)}`), `*Total vendido: ${money(c.total)}*`];
   if (c.movs.length) L.push('', `*Apartados* (${c.movs.length} movimiento(s))`, ...PAGO_V.filter(p => c.ab[p] || c.dv[p]).map(p => `${p}: abonos ${money(c.ab[p])}${c.dv[p] ? ' · devoluciones ' + money(c.dv[p]) : ''}`),
     ...c.movs.map(b => `${b.Folio.split('-').slice(-1)[0]} ${b.cliente}: ${b.Tipo} ${money(b.Monto)}`));
   L.push('', `Fondo inicial: ${money(c.fondo)}`, `Efectivo esperado en caja: ${money(c.esperado)}`, `Efectivo contado: ${c.conteo === null ? '(sin contar)' : money(c.conteo)}`, `*${difTxt(c.dif)}*`);
@@ -478,7 +611,7 @@ function drawCorte() {
   if (document.activeElement !== $('ctConteo')) $('ctConteo').value = (fondos[fecha] || {}).conteo ?? '';
   $('ctFigs').innerHTML = [['Total vendido', money(c.total)], ['Tickets', c.ts.length], ['Piezas', c.pz]].map(([a, b]) => `<div><b>${esc(b)}</b><span>${a}</span></div>`).join('');
   $('ctPago').innerHTML = '<tr><th>Forma de pago</th><th>Tickets</th><th>Monto</th></tr>' +
-    PAGO.map(p => `<tr><td>${p === 'Apartado' ? 'Apartados liquidados<br><small class="mut">ya cobrados en abonos</small>' : p}</td><td>${c.ts.filter(t => t.pago === p).length}</td><td>${money(c.pago[p] || 0)}</td></tr>`).join('') +
+    PAGO.filter(p => p !== 'Cambio' || c.ts.some(t => t.pago === 'Cambio')).map(p => `<tr><td>${p === 'Apartado' ? 'Apartados liquidados<br><small class="mut">ya cobrados en abonos</small>' : p === 'Cambio' ? 'Cambios sin diferencia' : p}</td><td>${c.ts.filter(t => t.pago === p).length}</td><td>${money(c.pago[p] || 0)}</td></tr>`).join('') +
     `<tr class="tot"><td>Total vendido</td><td>${c.ts.length}</td><td>${money(c.total)}</td></tr>` +
     (c.movs.length ? `<tr><th>Apartados</th><th>Abonos</th><th>Devoluciones</th></tr>` + PAGO_V.map(p => `<tr><td>${p}</td><td>${money(c.ab[p])}</td><td>${money(c.dv[p])}</td></tr>`).join('') +
       `<tr class="tot"><td>Total</td><td>${money(c.abT)}</td><td>${money(c.dvT)}</td></tr>` : '');
@@ -574,7 +707,8 @@ function drawAlta() {
   $('altaNuevo').hidden = amode !== 'nuevo'; $('altaRes').hidden = amode !== 'resurtir';
   if (amode === 'resurtir') return drawRes();
   const d = draft, cl = d.clase;
-  if (!d.fecha) d.fecha = today(); if (!d.pzas) d.pzas = 1;
+  // la fecha de compra se conserva solo durante el mismo día; al día siguiente vuelve a ser hoy
+  if (!d.fecha || d.fechaSet !== today()) { d.fecha = today(); d.fechaSet = today(); put('draft', d); } if (!d.pzas) d.pzas = 1;
   chips($('cClase'), CLASES, cl, 'clase', {big: true});
   if (cl) {
     chips($('cTipo'), CAT.tipos[cl] || [], d.tipo, 'tipo', {q: $('qTipo').value, other: true});
@@ -648,19 +782,19 @@ function saveAlta(keep) {
     cfg.next = folio + 1;
     toast('Guardado ' + row.SKU + ' · ' + row['Piezas compradas'] + ' etiqueta(s) por imprimir');
   }
-  const {fecha, origen, cons, consig} = draft;
+  const {fecha, fechaSet, origen, cons, consig} = draft;
   if (keep) { draft.talla = null; draft.oTalla = ''; draft.pzas = 1; }
-  else { draft = {fecha, origen, cons, consig, pzas: 1}; $('qTipo').value = ''; $('qColor').value = ''; }
+  else { draft = {fecha, fechaSet, origen, cons, consig, pzas: 1}; $('qTipo').value = ''; $('qColor').value = ''; }
   put('altas', altas); put('out', out); put('labels', labels); put('cfg', cfg); put('draft', draft);
   rebuildIndex(); drawNav(); drawAlta(); sync();
   if (!keep) window.scrollTo(0, 0);
 }
 $('f').addEventListener('submit', e => { e.preventDefault(); saveAlta(false); });
 $('saveSame').onclick = () => saveAlta(true);
-$('clear').onclick = () => { draft = {fecha: today(), pzas: 1}; $('err').textContent = ''; put('draft', draft); drawAlta(); };
+$('clear').onclick = () => { draft = {fecha: today(), fechaSet: today(), pzas: 1}; $('err').textContent = ''; put('draft', draft); drawAlta(); };
 $('qTipo').addEventListener('input', drawAlta);
 $('qColor').addEventListener('input', drawAlta);
-for (const k of ['desc', 'fecha', 'pzas', 'costo', 'precio', 'oTipo', 'oTalla', 'oColor']) $(k).addEventListener('input', e => { draft[k] = e.target.value; put('draft', draft); drawAlta(); });
+for (const k of ['desc', 'fecha', 'pzas', 'costo', 'precio', 'oTipo', 'oTalla', 'oColor']) $(k).addEventListener('input', e => { draft[k] = e.target.value; if (k === 'fecha') draft.fechaSet = today(); put('draft', draft); drawAlta(); });
 $('isCons').addEventListener('change', e => { draft.cons = e.target.checked; put('draft', draft); drawAlta(); });
 $('pMinus').onclick = () => { draft.pzas = Math.max(1, (parseInt(draft.pzas) || 1) - 1); put('draft', draft); drawAlta(); };
 $('pPlus').onclick = () => { draft.pzas = (parseInt(draft.pzas) || 0) + 1; put('draft', draft); drawAlta(); };
@@ -776,6 +910,7 @@ function drawModel(o) {
   $('rsOrigenBox').hidden = !!o.consig;
   const orig = ORIGEN.includes(rd.origen) || !rd.origen ? ORIGEN : [...ORIGEN, rd.origen];
   if (!o.consig) chips($('rsOrigen'), orig, rd.origen, 'rsorigen');
+  if (rd.fechaSet !== today()) { rd.fecha = today(); rd.fechaSet = today(); putRd(); }
   if (document.activeElement !== $('rsFecha')) $('rsFecha').value = rd.fecha || today();
   const pz = rd.lines.reduce((a, l) => a + l.pz, 0), inv = rd.lines.reduce((a, l) => a + l.pz * (+l.costo || 0), 0);
   $('rsSave').disabled = !pz;
@@ -832,7 +967,7 @@ $('rsBack').onclick = () => {
 };
 $('rsClear').onclick = () => { if (!rd.lines.length) return; rd.lines = []; rd.xt = []; rd.xc = []; putRd(); drawAlta(); };
 $('rsSave').onclick = saveRes;
-$('rsFecha').addEventListener('input', e => { rd.fecha = e.target.value; putRd(); });
+$('rsFecha').addEventListener('input', e => { rd.fecha = e.target.value; rd.fechaSet = today(); putRd(); });
 $('rsAddT').addEventListener('change', e => { if (e.target.value) { rd.xt.push(e.target.value); putRd(); drawAlta(); } });
 $('rsAddC').addEventListener('change', e => { if (e.target.value) { rd.xc.push(e.target.value); putRd(); drawAlta(); } });
 
@@ -1017,6 +1152,13 @@ document.addEventListener('click', ev => {
   const ds = b.dataset;
   if (ds.nav) return go(ds.nav);
   if (ds.vmode) { vmode = ds.vmode; drawVender(); return; }
+  if (ds.cbpick !== undefined) return cbPick(+ds.cbpick);
+  if (ds.cbsin) return cbSinTicket();
+  if (ds.cbforma) { cb.forma = ds.cbforma; cbSaveSt(); drawCambio(); return; }
+  if (ds.cbrq !== undefined) { const l = cb.ret[+ds.cbrq]; l.pz = Math.min(l.max, l.pz + (+ds.d)); if (l.pz < 1) cb.ret.splice(+ds.cbrq, 1); cbSaveSt(); drawCambio(); return; }
+  if (ds.cbrrm !== undefined) { cb.ret.splice(+ds.cbrrm, 1); cbSaveSt(); drawCambio(); return; }
+  if (ds.cbnq !== undefined) { const l = cb.nue[+ds.cbnq]; l.pz += +ds.d; if (l.pz < 1) cb.nue.splice(+ds.cbnq, 1); cbSaveSt(); drawCambio(); return; }
+  if (ds.cbnrm !== undefined) { cb.nue.splice(+ds.cbnrm, 1); cbSaveSt(); drawCambio(); return; }
   if (ds.apf) { apF.est = ds.apf; drawApart(); return; }
   if (ds.apab) return apAbonar(ds.apab);
   if (ds.apliq) return apLiquidar(ds.apliq);
@@ -1078,6 +1220,7 @@ document.addEventListener('change', ev => {
   if (d.rspz !== undefined) { rd.lines[+d.rspz].pz = Math.max(1, parseInt(t.value) || 1); putRd(); drawAlta(); }
   if (d.rscosto !== undefined) { rd.lines[+d.rscosto].costo = t.value === '' ? '' : Math.max(0, +t.value || 0); rd.lines[+d.rscosto].edit = true; putRd(); drawAlta(); }
   if (d.rsprecio !== undefined) { rd.lines[+d.rsprecio].precio = t.value === '' ? '' : Math.max(0, +t.value || 0); putRd(); drawAlta(); }
+  if (d.cbpr !== undefined) { cb.nue[+d.cbpr].precio = Math.max(0, +t.value || 0); cbSaveSt(); drawCambio(); }
   if (d.ln !== undefined) { labels[+d.ln].n = Math.max(1, parseInt(t.value) || 1); put('labels', labels); drawNav(); drawLabels(); }
 });
 window.addEventListener('online', () => sync());

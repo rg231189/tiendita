@@ -148,6 +148,10 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .mx button.no{border-style:dashed;color:var(--mut);font-weight:500}
 .mx button.on{border-color:var(--tag);box-shadow:inset 0 0 0 1.5px var(--tag)}
 .mx button i{position:absolute;top:-8px;right:-6px;background:var(--tag);color:#fff;font:700 12px/1 inherit;font-style:normal;padding:4px 6px;border-radius:9px}
+/* cambios */
+.cbsum{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-variant-numeric:tabular-nums;font-size:16px}.cbsum b{text-align:right}
+.cbsum .big{font-size:20px;font-weight:800;padding-top:6px}
+.cbnote{margin-top:8px;font-size:14px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--warn) 12%,transparent)}
 /* apartados */
 .list.ap li{display:block}
 .aph{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
@@ -183,7 +187,7 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
   <!-- VENDER -->
   <section id="v-vender" data-view="vender">
     <div class="ahead"><h1>Vender</h1>
-      <div class="seg" role="group" aria-label="Ventas o apartados"><button type="button" data-vmode="vender">Ticket</button><button type="button" data-vmode="apart">Apartados <span id="apN"></span></button></div>
+      <div class="seg" role="group" aria-label="Ventas o apartados"><button type="button" data-vmode="vender">Ticket</button><button type="button" data-vmode="apart">Apartados <span id="apN"></span></button><button type="button" data-vmode="cambio">Cambio</button></div>
     </div>
     <div id="vVender">
     <div class="cols">
@@ -217,6 +221,38 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
         <div class="actions"><button class="btn" type="button" id="csvHoy">Exportar CSV de hoy</button></div>
       </div>
     </div>
+    </div>
+
+    <!-- CAMBIO DE MERCANCÍA -->
+    <div id="vCambio" hidden>
+      <p class="mut" style="margin-top:0">Solo cambio de mercancía: <b>no se devuelve dinero</b>. Plazo: <b>7 días</b> desde la compra. La comisión de la venta original no se quita.</p>
+      <div class="cols">
+        <div>
+          <h2>1. ¿Qué pieza regresa?</h2>
+          <div class="skuin"><input id="cbQ" placeholder="SKU de la etiqueta o número de ticket" autocomplete="off" autocapitalize="characters" enterkeyhint="search" aria-label="SKU o ticket de la pieza que regresa"><button class="btn" type="button" id="cbBuscar">Buscar</button></div>
+          <div class="actions" style="margin-top:8px"><button class="btn" type="button" id="cbCamR">Escanear la que regresa</button></div>
+          <p class="hint" id="cbMsg"></p>
+          <ul class="list" id="cbFound"></ul>
+          <ul class="lines" id="cbRet"></ul>
+          <h2 style="margin-top:18px">2. ¿Qué se lleva?</h2>
+          <div class="skuin"><input id="cbNew" placeholder="SKU de la pieza nueva" autocomplete="off" autocapitalize="characters" enterkeyhint="go" aria-label="SKU de la pieza nueva"><button class="btn" type="button" id="cbNewAdd">Agregar</button></div>
+          <div class="actions" style="margin-top:8px"><button class="btn" type="button" id="cbCamN">Escanear la nueva</button></div>
+          <div class="scan" id="cbScanBox" hidden style="margin-top:10px"><div id="reader3"></div></div>
+          <ul class="lines" id="cbNue"></ul>
+        </div>
+        <div class="stick card">
+          <h2>3. Resumen</h2>
+          <div id="cbSum"></div>
+          <div id="cbFormaBox" hidden style="margin-top:10px"><label>El cliente paga la diferencia con</label><div class="chips" id="cbForma"></div></div>
+          <div class="row" style="margin-top:10px">
+            <div><label for="cbMot">Motivo</label><select id="cbMot"><option>Talla</option><option>Color</option><option>Defecto</option><option>No le gustó</option><option>Otro</option></select></div>
+            <div><label for="cbVend">Vendedora</label><select id="cbVend"></select></div>
+          </div>
+          <div id="cbAutBox" hidden style="margin-top:10px"><label for="cbAut">Fuera de plazo o sin ticket: ¿quién lo autorizó?</label><input id="cbAut" autocomplete="off"></div>
+          <p class="err" id="cbErr" role="alert"></p>
+          <div class="actions"><button class="btn main" type="button" id="cbSave" style="flex:1">Registrar cambio</button><button class="btn ghost" type="button" id="cbClear">Vaciar</button></div>
+        </div>
+      </div>
     </div>
 
     <!-- APARTADOS -->
