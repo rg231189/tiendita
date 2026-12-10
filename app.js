@@ -997,7 +997,10 @@ $('lblFmt').addEventListener('change', e => { cfg.fmt = e.target.value; put('cfg
 $('lblIn').addEventListener('input', e => suggest(e.target.value, $('lblSugg'), 'lsel'));
 $('lblIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('lblAdd').click(); } });
 $('lblAdd').onclick = () => { const v = $('lblIn').value.trim().toUpperCase(); const r = search(v); const sku = index.has(v) ? v : (r.length === 1 ? r[0].sku : ''); if (!sku) return toast('Elige un producto de la lista'); addLabel(sku); };
-function addLabel(sku) { const l = labels.find(x => x.sku === sku); if (l) l.n++; else labels.push({sku, n: 1}); put('labels', labels); $('lblIn').value = ''; $('lblSugg').hidden = true; drawNav(); drawLabels(); }
+// al reimprimir, propone tantas etiquetas como piezas se dieron de alta o resurtieron en ese lote (SKU)
+function addLabel(sku) {
+  const l = labels.find(x => x.sku === sku), p = index.get(sku), n = Math.max(1, Math.round(+(p && p.comp) || 1));
+  if (l) l.n++; else { labels.push({sku, n}); if (n > 1) toast(`${sku}: ${n} etiquetas (una por pieza del lote). Ajusta con − / +`); } put('labels', labels); $('lblIn').value = ''; $('lblSugg').hidden = true; drawNav(); drawLabels(); }
 $('lblClear').onclick = () => { if (!labels.length) return; ask('¿Vaciar la lista de etiquetas?', '<p>Úsalo después de imprimir. Los productos no se borran.</p>', () => { labels = []; put('labels', labels); drawNav(); drawLabels(); }); };
 $('printBtn').onclick = () => {
   const pr = $('print'); const fmt = cfg.fmt || 'thermal';
