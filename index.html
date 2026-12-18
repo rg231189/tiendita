@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#c8185f">
+<meta name="theme-color" content="#b4532f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Tiendita">
@@ -15,44 +15,52 @@
 /* VOICE everyday shop tool, used standing at the counter or on a bus
    IDEA the hang tag tied to each garment: capture writes the tag, the sale scans it
    PICTURE the live hang tag in Alta; the running ticket total in Vender
-   COLOUR white ground, fuchsia #c8185f, ink #1c1720, lime #b6e34a for done/synced; night #17121a
+   COLOUR cream ground #f8f1e4, white cards, terracotta #b4532f, olive #5a6830, ink #2b1d14, peach #f5e0d2; night espresso #1b1410
    TYPE system UI (works offline, no web fonts), heavy weight for figures
    LAYOUT phone: one column, bottom tab bar; laptop: top tabs, two columns where useful */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#17121a);--ink:light-dark(#1c1720,#f4eef6);--mut:light-dark(#6b6270,#b3a8b8);--line:light-dark(#e6dfe8,#352c3a);--panel:light-dark(#faf6fa,#211a25);--tag:#c8185f;--tag2:light-dark(#9e0f49,#e04a86);--ok:#b6e34a;--warn:light-dark(#b3261e,#ff8a80);--amber:light-dark(#8a5a00,#ffcf66)}
+:root{color-scheme:light dark;--bg:light-dark(#f8f1e4,#1b1410);--ink:light-dark(#2b1d14,#f6ede2);--mut:light-dark(#6b5a4a,#bfae9c);--line:light-dark(#ecdccb,#3a2e25);--panel:light-dark(#ffffff,#261d17);--field:light-dark(#ffffff,#1b1410);--soft:light-dark(#f5e0d2,#3a2a20);--tag:#b4532f;--tag2:light-dark(#9b4728,#e8916a);--ok:light-dark(#5a6830,#a9b86e);--okink:light-dark(#ffffff,#1b1410);--warn:light-dark(#b3261e,#ff8a80);--amber:light-dark(#8a5a00,#ffcf66);--good:light-dark(#2e7d4f,#7fd19b)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:10}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));position:sticky;top:0;background:light-dark(#b4532f,#2a1d15);color:#fff;z-index:10;border-radius:0 0 18px 18px}
 .brand{font-weight:800;font-size:20px;letter-spacing:-.01em}
-.sync{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);background:none;border:0;cursor:pointer;min-height:40px;padding:0}
+.sync{display:flex;align-items:center;gap:8px;font-size:14px;color:#fff;background:rgba(255,255,255,.16);border:0;cursor:pointer;min-height:40px;padding:0 14px;border-radius:20px;font-weight:600}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--mut);flex:none}
-.dot.ok{background:#5aa500}.dot.wait{background:#e0a000}.dot.err{background:#d93025}
-nav.tabs{display:flex;gap:4px}
-nav.tabs button{flex:1;white-space:nowrap;min-height:48px;border:0;background:none;color:var(--mut);font:600 14px inherit;font-family:inherit;cursor:pointer;border-radius:10px;padding:6px 10px}
-nav.tabs button[aria-current=page]{color:var(--tag2);background:color-mix(in srgb,var(--tag) 10%,transparent)}
-nav.tabs button .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--tag);color:#fff;font-size:12px;margin-left:4px}
-@media(max-width:799px){nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:4px max(6px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));z-index:10}main{padding-bottom:96px!important}.top nav{display:none}}
-@media(min-width:800px){nav.bottomnav{display:none}}
+.dot.ok{background:#b9d46c}.dot.wait{background:#e0a000}.dot.err{background:#d93025}
+nav.tabs{display:flex;gap:2px}
+nav.tabs button{position:relative;flex:1;white-space:nowrap;min-height:44px;border:0;background:none;color:rgba(255,255,255,.82);font:600 14px inherit;font-family:inherit;cursor:pointer;border-radius:10px;padding:6px 10px;display:flex;align-items:center;justify-content:center;gap:6px}
+nav.tabs button svg{width:18px;height:18px;flex:none}
+nav.tabs button[aria-current=page]{color:#fff;background:rgba(255,255,255,.18)}
+nav.tabs button .n{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#fff;color:#b4532f;font-size:11px;line-height:18px;font-weight:800}
+@media(max-width:799px){
+  nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:6px max(4px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));z-index:10;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;box-shadow:0 -4px 16px rgba(43,29,20,.06)}
+  nav.tabs button{flex-direction:column;gap:3px;min-height:54px;padding:4px 0;font-size:11px;font-weight:600;color:light-dark(#7a6a5a,#a89886);border-radius:12px}
+  nav.tabs button svg{width:24px;height:24px}
+  nav.tabs button[aria-current=page]{color:var(--tag2);background:none}
+  nav.tabs button .n{position:absolute;top:0;left:50%;margin-left:6px;background:var(--tag);color:#fff}
+  nav.tabs button.dk{display:none}
+  main{padding-bottom:100px!important}.top nav{display:none}}
+@media(min-width:800px){nav.bottomnav{display:none}nav.tabs{gap:4px}nav.tabs button{flex:0 0 auto;padding:6px 12px}}
 main{max-width:1180px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) 32px max(16px,env(safe-area-inset-left))}
 h1{font-size:clamp(26px,4vw,34px);line-height:1.1;letter-spacing:-.02em;margin:4px 0 12px;font-weight:800}
 h2{font-size:17px;margin:0 0 8px;font-weight:700}
 h2 small,.mut{font-weight:400;color:var(--mut);font-size:14px}
 .cols{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 @media(min-width:900px){.cols{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}.stick{position:sticky;top:76px;align-self:start}}
-.card{background:var(--panel);border-radius:16px;padding:14px}
+.card{background:var(--panel);border-radius:20px;padding:16px;box-shadow:0 1px 3px rgba(43,29,20,.06)}
 .step{border-top:1px solid var(--line);padding:14px 0 6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips.scrolly{max-height:212px;overflow-y:auto;padding:2px}
-.chip{min-height:44px;padding:8px 14px;border-radius:22px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:500 16px inherit;font-family:inherit;cursor:pointer}
+.chip{min-height:44px;padding:8px 14px;border-radius:22px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);font:500 16px inherit;font-family:inherit;cursor:pointer}
 .chip[aria-pressed=true]{background:var(--tag);border-color:var(--tag);color:#fff}
 .chip.big{font-weight:700}
 .chip.other{border-style:dashed}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
-input,select{font:16px inherit;font-family:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px;width:100%}
+input,select,textarea{font:16px inherit;font-family:inherit;color:var(--ink);background:var(--field);border:1.5px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px;width:100%}
 label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px}
-.btn{min-height:48px;padding:10px 18px;border-radius:12px;font:700 16px inherit;font-family:inherit;cursor:pointer;background:var(--panel);color:var(--ink);border:1.5px solid var(--line)}
+.btn{min-height:48px;padding:10px 18px;border-radius:14px;font:700 16px inherit;font-family:inherit;cursor:pointer;background:var(--panel);color:var(--ink);border:1.5px solid var(--line)}
 .btn.main{background:var(--tag);color:#fff;border-color:var(--tag)}
 .btn.main:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{background:transparent}
@@ -72,7 +80,7 @@ label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 .tag .meta{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:10px;padding-top:10px;border-top:1.5px dashed rgba(255,255,255,.55)}
 .tag .size{font-size:13px}.tag .size b{display:block;font-size:22px}
 .tag .price{font-weight:800;font-size:28px;white-space:nowrap}
-.tag .cons{position:absolute;top:40px;right:-34px;transform:rotate(38deg);background:var(--ok);color:#1c1720;font-size:12px;font-weight:700;padding:3px 40px}
+.tag .cons{position:absolute;top:40px;right:-34px;transform:rotate(38deg);background:var(--ok);color:var(--okink);font-size:12px;font-weight:700;padding:3px 40px}
 @media(max-width:899px){#v-alta .tagbox{position:sticky;top:61px;z-index:5;margin:0 -16px;border-radius:0 0 16px 16px;padding:8px 16px}#v-alta .tag{padding:30px 16px 12px}#v-alta .tag::before{top:9px}#v-alta .tag .desc{font-size:14px;margin-top:4px}#v-alta .tag .meta{margin-top:6px;padding-top:6px}}
 /* venta */
 .scan{position:relative;border-radius:16px;overflow:hidden;background:#000;min-height:0}
@@ -80,7 +88,7 @@ label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 #reader video{width:100%!important;display:block}
 .skuin{display:flex;gap:8px}.skuin input{font-size:18px}
 .sugg{list-style:none;margin:6px 0 0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.sugg li button{width:100%;text-align:left;background:var(--bg);color:var(--ink);border:0;border-bottom:1px solid var(--line);padding:10px 12px;min-height:44px;font:15px inherit;font-family:inherit;cursor:pointer;display:flex;justify-content:space-between;gap:10px}
+.sugg li button{width:100%;text-align:left;background:var(--field);color:var(--ink);border:0;border-bottom:1px solid var(--line);padding:10px 12px;min-height:44px;font:15px inherit;font-family:inherit;cursor:pointer;display:flex;justify-content:space-between;gap:10px}
 .sugg li:last-child button{border-bottom:0}
 .lines{list-style:none;margin:0;padding:0}
 .lines li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
@@ -93,7 +101,7 @@ label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 .total{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:12px 0}
 .total b{font-size:clamp(34px,8vw,48px);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:8px;margin:8px 0 12px}
-.figs div{background:var(--panel);border-radius:12px;padding:8px 12px}
+.figs div{background:var(--panel);border-radius:16px;padding:10px 14px;box-shadow:0 1px 3px rgba(43,29,20,.06)}.figs div:first-child{background:var(--ok);color:var(--okink)}.figs div:first-child span{color:inherit;opacity:.85}
 .figs b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .figs span{font-size:13px;color:var(--mut)}
 .list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
@@ -103,7 +111,7 @@ label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 .list .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .list .ops{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
 .badge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap}
-.badge.ok{background:var(--ok);color:#1c1720}.badge.wait{background:#ffe08a;color:#5a3d00}
+.badge.ok{background:var(--ok);color:var(--okink)}.badge.wait{background:var(--soft);color:var(--tag2)}
 .empty{color:var(--mut);padding:14px 0}
 .lblprev{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
 .lbl{width:50mm;height:25mm;background:#fff;color:#000;border:1px solid #ccc;padding:1.2mm 2mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;font-family:Arial,sans-serif}
@@ -111,9 +119,9 @@ label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 .lbl .l1 b{font-size:11pt;white-space:nowrap}
 .lbl .d{font-size:6.5pt;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lbl svg{width:100%;height:11mm;display:block}
-.dlg{position:fixed;inset:0;background:rgba(10,5,12,.72);display:none;align-items:center;justify-content:center;padding:16px;z-index:40}
+.dlg{position:fixed;inset:0;background:rgba(27,20,16,.6);display:none;align-items:center;justify-content:center;padding:16px;z-index:40}
 .dlg.on{display:flex}
-.dlg>div{background:var(--panel);border:2px solid var(--tag);border-radius:16px;padding:20px;max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.dlg>div{background:var(--panel);border:0;border-radius:22px;padding:20px;max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.45)}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-weight:500;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
@@ -123,17 +131,17 @@ label{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
 .tbl th:first-child,.tbl td:first-child{text-align:left;white-space:normal}
 .tbl th{font-size:13px;color:var(--mut);font-weight:600}
 .tbl tr.tot td{font-weight:800;border-top:2px solid var(--ink)}
-.cuadre{margin-top:12px;border-radius:12px;padding:12px 14px;background:var(--bg);border:1.5px solid var(--line)}
+.cuadre{margin-top:12px;border-radius:12px;padding:12px 14px;background:var(--field);border:1.5px solid var(--line)}
 .cuadre .big{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
-.cuadre.ok{border-color:#5aa500}.cuadre.bad{border-color:var(--warn)}
+.cuadre.ok{border-color:var(--ok)}.cuadre.bad{border-color:var(--warn)}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .scrollx{overflow-x:auto}
-@media(max-width:799px){nav.tabs button{font-size:12.5px;padding:6px 4px}}
+
 /* resurtir */
 .ahead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-bottom:8px}.ahead h1{margin:4px 0}
-.seg{display:inline-flex;background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:3px;gap:3px}
+.seg{display:inline-flex;background:var(--soft);border:0;border-radius:16px;padding:4px;gap:3px}
 .seg button{min-height:42px;padding:6px 16px;border:0;border-radius:11px;background:none;color:var(--mut);font:700 15px inherit;font-family:inherit;cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--tag);color:#fff}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(43,29,20,.12)}
 .rsbar{display:flex;flex-wrap:wrap;align-items:end;gap:10px 16px;margin-top:10px}.rsbar>div{flex:1 1 12em}
 .list li.pick{cursor:pointer}.list li.pick:hover{background:color-mix(in srgb,var(--tag) 5%,transparent)}
 .list button.rowbtn{all:unset;display:contents;cursor:pointer}
@@ -416,6 +424,12 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
         <div class="skuin"><input id="lblIn" placeholder="SKU o descripción para reimprimir" autocomplete="off" aria-label="Buscar para reimprimir"><button class="btn" type="button" id="lblAdd">Agregar</button></div>
         <ul class="sugg" id="lblSugg" hidden></ul>
         <ul class="list" id="lblList" style="margin-top:14px"></ul>
+        <div class="card" id="lblRemote" style="margin-top:18px">
+          <div class="aph"><h2 style="margin:0">Pendientes de otros dispositivos</h2><button type="button" class="btn small" id="lblRemoteRef">Actualizar</button></div>
+          <p class="hint" id="lblRemoteMsg">Lo que se da de alta o se resurte en cualquier teléfono aparece aquí para imprimirlo desde este dispositivo.</p>
+          <ul class="list" id="lblRemoteList" style="margin-top:8px"></ul>
+          <div class="actions" id="lblRemoteAct" hidden><button type="button" class="btn main" id="lblRemoteAll">Traer todas a mi lista</button></div>
+        </div>
       </div>
       <div class="stick card">
         <label for="lblFmt">Formato</label>
@@ -447,8 +461,66 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
   </section>
 
   <!-- AJUSTES -->
+  <section id="v-clientes" data-view="clientes" hidden>
+    <div class="ahead"><h1>Clientes</h1>
+      <div class="seg" role="group" aria-label="Clientes o avisos"><button type="button" data-cmode="lista">Clientes</button><button type="button" data-cmode="avisar">Avisar por WhatsApp</button></div>
+    </div>
+    <div id="cLista">
+      <div class="cols">
+        <div>
+          <div class="skuin"><input id="cQ" type="search" placeholder="Buscar por nombre, teléfono o interés" autocomplete="off" aria-label="Buscar cliente"></div>
+          <div class="figs" id="cFigs"></div>
+          <ul class="list" id="cList"></ul>
+        </div>
+        <div class="stick card">
+          <h2 id="cFormT">Nuevo cliente</h2>
+          <label for="cNom">Nombre</label><input id="cNom" autocomplete="off">
+          <label for="cTel" style="margin-top:8px">WhatsApp (10 dígitos)</label><input id="cTel" type="tel" inputmode="numeric" autocomplete="off">
+          <label style="margin-top:10px">¿De qué quiere enterarse?</label>
+          <div class="chips" id="cInt"></div>
+          <label for="cNotas" style="margin-top:10px">Notas (talla, colores que le gustan…)</label><input id="cNotas" autocomplete="off">
+          <label class="toggle" style="margin-top:6px"><input type="checkbox" id="cAcepta"> Aceptó recibir avisos por WhatsApp</label>
+          <p class="err" id="cErr" role="alert"></p>
+          <div class="actions"><button type="button" class="btn main" id="cSave" style="flex:1">Guardar cliente</button><button type="button" class="btn ghost" id="cNew">Limpiar</button></div>
+          <p class="hint">Después de guardarlo, toca <b>Bienvenida</b> para mandarle un WhatsApp pidiéndole que guarde el número de la tienda: sin eso no le llegan los avisos de las listas de difusión.</p>
+        </div>
+      </div>
+    </div>
+    <div id="cAvisar" hidden>
+      <div class="cols">
+        <div>
+          <h2>1. ¿Qué llegó?</h2>
+          <div class="chips" id="aInt"></div>
+          <p class="hint" id="aRecent"></p>
+          <div class="card" style="margin-top:14px">
+            <h2 id="aListT">Lista</h2>
+            <p class="mut" id="aListS" style="margin-top:0"></p>
+            <div class="actions"><button type="button" class="btn" id="aVcfNew">Descargar contactos nuevos (.vcf)</button><button type="button" class="btn ghost" id="aVcfAll">Todos</button></div>
+            <div class="actions" style="margin-top:8px"><button type="button" class="btn ghost small" id="aMark">Ya los agregué a la lista de WhatsApp</button></div>
+            <ul class="list" id="aPeople" style="margin-top:12px"></ul>
+          </div>
+        </div>
+        <div class="stick card">
+          <h2>2. Mensaje</h2>
+          <label for="aMsg">Se copia y abres WhatsApp para pegarlo en la lista de difusión</label>
+          <textarea id="aMsg" rows="7" style="min-height:160px;resize:vertical"></textarea>
+          <div class="actions"><button type="button" class="btn main" id="aSend" style="flex:1">Copiar y abrir WhatsApp</button></div>
+          <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">¿Cómo funciona la lista de difusión?</summary>
+            <ol class="hint" style="padding-left:18px;line-height:1.5">
+              <li>Una sola vez por interés: en WhatsApp Business toca <b>⋮ → Nueva difusión</b> (Android) o <b>Chats → Listas de difusión → Nueva lista</b> (iPhone) y llámala, por ejemplo, <b>Tiendita · Pantalones</b>.</li>
+              <li>Para agregar clientes nuevos: descarga el .vcf, ábrelo para guardarlos en Contactos y súmalos a la lista. Toca <b>Ya los agregué</b> para que la próxima vez solo salgan los nuevos.</li>
+              <li>Para avisar: copia el mensaje, abre la lista en WhatsApp, pega y envía. Le llega a cada cliente como mensaje individual y nadie ve los números de los demás.</li>
+              <li>Solo reciben el aviso quienes <b>guardaron el número de la tienda</b>: por eso existe el botón <b>Bienvenida</b>. Cada lista admite hasta 256 personas.</li>
+            </ol>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="v-ajustes" data-view="ajustes" hidden>
     <h1>Ajustes</h1>
+    <div class="actions" style="margin:0 0 14px"><button type="button" class="btn" data-nav="envios">Ver envíos y pendientes</button></div>
     <div class="cols">
       <div class="card">
         <h2>Conexión con la hoja de Google</h2>

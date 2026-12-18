@@ -75,7 +75,16 @@ function search(q) {
 }
 
 /* ---------------- navegación ---------------- */
-const VIEWS = [['vender', 'Vender'], ['corte', 'Corte'], ['alta', 'Alta'], ['etiquetas', 'Etiquetas'], ['envios', 'Envíos'], ['ajustes', 'Ajustes']];
+const VIEWS = [['vender', 'Vender'], ['corte', 'Corte'], ['alta', 'Alta'], ['etiquetas', 'Etiquetas'], ['clientes', 'Clientes'], ['envios', 'Envíos'], ['ajustes', 'Ajustes']];
+const ICON = {
+  vender: '<path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20 8H6.2"/><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/>',
+  corte: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
+  alta: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
+  etiquetas: '<path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8a1.4 1.4 0 0 1 0 2l-7.1 7.1a1.4 1.4 0 0 1-2 0z"/><circle cx="8.5" cy="8.5" r="1.6"/>',
+  clientes: '<circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c.6-3.6 3.2-5.6 6.2-5.6s5.6 2 6.2 5.6"/><path d="M16 4.8a3.2 3.2 0 0 1 0 6.3M18 14.6c1.8.7 3 2.5 3.3 5.4"/>',
+  envios: '<path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.5 3.8 3.8 0 0 1-.4 7.5"/><path d="M12 12v8M9 15l3-3 3 3"/>',
+  ajustes: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/>'};
+const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 let view = (location.hash || '').slice(1);
 if (!VIEWS.some(v => v[0] === view)) view = 'vender';
 function drawNav() {
@@ -83,12 +92,13 @@ function drawNav() {
     let badge = '';
     if (k === 'etiquetas') { const c = labels.reduce((a, l) => a + l.n, 0); if (c) badge = `<span class="n">${c}</span>`; }
     if (k === 'envios' && out.length) badge = `<span class="n">${out.length}</span>`;
-    return `<button type="button" data-nav="${k}" ${k === view ? 'aria-current="page"' : ''}>${n}${badge}</button>`;
+    // en el teléfono "Envíos" se abre tocando el estado de arriba (o desde Ajustes) para que la barra no se amontone
+    return `<button type="button" data-nav="${k}" class="${k === 'envios' ? 'dk' : ''}" ${k === view ? 'aria-current="page"' : ''}>${ico(k)}<span>${n}</span>${badge}</button>`;
   }).join('');
   document.querySelectorAll('nav.tabs').forEach(n => n.innerHTML = html);
   document.querySelectorAll('main>section').forEach(s => s.hidden = s.dataset.view !== view);
 }
-function go(v) { view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); drawNav(); drawView(); if (v !== 'vender') stopCam(); window.scrollTo(0, 0); }
+function go(v) { if (v === 'etiquetas') setTimeout(() => fetchRemoteLabels(), 50); view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); drawNav(); drawView(); if (v !== 'vender') stopCam(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(x => x[0] === v) && v !== view) go(v); });
 
 function drawView() {
@@ -97,6 +107,7 @@ function drawView() {
   if (view === 'alta') drawAlta();
   if (view === 'etiquetas') drawLabels();
   if (view === 'envios') drawEnvios();
+  if (view === 'clientes') drawClientes();
   if (view === 'ajustes') drawAjustes();
   drawSync();
 }
@@ -555,6 +566,143 @@ function drawApart() {
 $('apartar').onclick = apartar;
 $('apQ').addEventListener('input', e => { apF.q = e.target.value; drawApart(); });
 
+/* =========================================================== CLIENTES Y AVISOS POR WHATSAPP
+   Cada cliente tiene intereses (Pantalones, Maquillaje…). Por interés se arma una lista de difusión en WhatsApp Business:
+   la app exporta los contactos nuevos (.vcf) y prepara el mensaje; la vendedora lo pega una sola vez en la lista. */
+const INTERESES = ['Pantalones', 'Blusas y playeras', 'Vestidos y faldas', 'Chamarras y suéteres', 'Ropa interior y pijamas', 'Ropa de niños', 'Ropa de hombre',
+  'Maquillaje', 'Bolsas', 'Accesorios', 'Papelería', 'Hogar', 'Ofertas'];
+let clientes = get('clientes', []), extraInt = get('extraInt', []), expo = get('expo', {});
+let cmode = 'lista', cf = {id: null, int: []}, aSel = '', aMsgTouched = false, cQ = '';
+const intereses = () => [...new Set([...INTERESES, ...extraInt, ...clientes.flatMap(c => c.int)])];
+function interesDe(p) {
+  const t = U((p.tipo || '') + ' ' + (p.desc || '')), r = [];
+  if (p.clase === 'ROPA') {
+    if (/NIÑ/.test(U(p.sexo))) r.push('Ropa de niños');
+    if (/PANTAL|JEAN|SHORT|LEGGIN|PANTS|JOGGER/.test(t)) r.push('Pantalones');
+    if (/BLUSA|PLAYERA|TOP|CAMISA|BODY|CROP/.test(t)) r.push('Blusas y playeras');
+    if (/VESTIDO|FALDA/.test(t)) r.push('Vestidos y faldas');
+    if (/CHAMARRA|ABRIGO|SUDADERA|SU[EÉ]TER|CHALECO|BLAZER|SACO|CARDIGAN/.test(t)) r.push('Chamarras y suéteres');
+    if (/CALZ|BRA\b|BRASIER|INTERIOR|PIJAMA|BOXER|TANGA|LENCER/.test(t)) r.push('Ropa interior y pijamas');
+    if (U(p.sexo) === 'HOMBRE') r.push('Ropa de hombre');
+  }
+  if (p.clase === 'MAQUILLAJE') r.push('Maquillaje');
+  if (p.clase === 'ACCESORIOS') r.push(/BOLS|CARTERA|MOCHILA|MONEDERO/.test(t) ? 'Bolsas' : 'Accesorios');
+  if (p.clase === 'PAPELERIA') r.push('Papelería');
+  if (p.clase === 'HOGAR') r.push('Hogar');
+  return r;
+}
+function recientes(dias = 7) {
+  const lim = addDays(today(), -dias), m = {};
+  for (const p of index.values()) {
+    if (!p.fecha || String(p.fecha) < lim || !(p.exist > 0)) continue;
+    for (const k of interesDe(p)) (m[k] = m[k] || []).push(p);
+  }
+  return m;
+}
+const cRow = c => ({ID: c.id, Nombre: c.nombre, WhatsApp: c.tel, Intereses: c.int.join(', '), Notas: c.notas || '', 'Acepta avisos': c.acepta ? 'Sí' : 'No',
+  'Fecha alta': c.fecha, 'Registró': c.reg || '', Dispositivo: cfg.device || '', Rev: c.rev});
+function mergeClientes(list) {
+  const pend = new Set(out.filter(x => x.kind === 'clientes').map(x => x.row.ID));
+  for (const r of list) {
+    const o = {id: r[0], nombre: r[1], tel: r[2], int: String(r[3] || '').split(',').map(x => x.trim()).filter(Boolean), notas: r[4], acepta: /^s/i.test(r[5]), fecha: r[6], reg: r[7], rev: r[8], sentAt: 1};
+    const i = clientes.findIndex(c => c.id === o.id);
+    if (i < 0) clientes.push(o); else if (!pend.has(o.id) && o.rev >= (clientes[i].rev || 0)) clientes[i] = o;
+  }
+  put('clientes', clientes);
+}
+function drawClientes() {
+  document.querySelectorAll('[data-cmode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cmode === cmode));
+  $('cLista').hidden = cmode !== 'lista'; $('cAvisar').hidden = cmode !== 'avisar';
+  if (cmode === 'avisar') return drawAvisar();
+  const ok = clientes.filter(c => c.acepta).length;
+  $('cFigs').innerHTML = [['Clientes', clientes.length], ['Aceptan avisos', ok]].map(([a, b]) => `<div><b>${b}</b><span>${a}</span></div>`).join('');
+  if (document.activeElement !== $('cQ')) $('cQ').value = cQ;
+  const q = U(cQ);
+  const L = clientes.filter(c => !q || U(c.nombre + ' ' + c.tel + ' ' + c.int.join(' ') + ' ' + (c.notas || '')).includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  $('cList').innerHTML = L.map(c => `<li><div><div class="t">${esc(c.nombre)}${c.acepta ? '' : ' <span class="badge wait">sin permiso</span>'}</div>
+    <div class="s">${esc(c.tel)} · ${c.int.length ? esc(c.int.join(', ')) : 'sin intereses'}${c.notas ? ' · ' + esc(c.notas) : ''}</div></div>
+    <div class="n"><button type="button" class="btn small" data-cwa="${esc(c.id)}">Bienvenida</button><br><button type="button" class="btn small ghost" data-cedit="${esc(c.id)}" style="margin-top:6px">Editar</button></div></li>`).join('')
+    || `<li class="empty">${clientes.length ? 'Nadie coincide con la búsqueda.' : 'Todavía no hay clientes. Registra al primero con el formulario.'}</li>`;
+  drawCForm();
+}
+function drawCForm() {
+  $('cFormT').textContent = cf.id ? 'Editar cliente' : 'Nuevo cliente';
+  $('cInt').innerHTML = intereses().map(k => `<button type="button" class="chip" data-cint="${esc(k)}" aria-pressed="${cf.int.includes(k)}">${esc(k)}</button>`).join('') + '<button type="button" class="chip other" data-cintnew="1">+ Otro</button>';
+  $('cSave').textContent = cf.id ? 'Guardar cambios' : 'Guardar cliente';
+}
+function cEdit(id) {
+  const c = clientes.find(x => x.id === id); if (!c) return;
+  cf = {id: c.id, int: [...c.int]}; $('cNom').value = c.nombre; $('cTel').value = c.tel; $('cNotas').value = c.notas || ''; $('cAcepta').checked = !!c.acepta; $('cErr').textContent = '';
+  drawCForm(); $('cNom').scrollIntoView({block: 'center', behavior: 'smooth'});
+}
+function cLimpiar() { cf = {id: null, int: []}; $('cNom').value = ''; $('cTel').value = ''; $('cNotas').value = ''; $('cAcepta').checked = false; $('cErr').textContent = ''; drawCForm(); }
+function cGuardar() {
+  const nombre = $('cNom').value.trim(), tel = telOk($('cTel').value).replace(/^52(?=\d{10}$)/, '');
+  const dup = clientes.find(c => c.tel === tel && c.id !== cf.id);
+  const e = !nombre ? 'Escribe el nombre.' : tel.length !== 10 ? 'El WhatsApp debe tener 10 dígitos.' : dup ? `Ese número ya es de ${dup.nombre}.` : !cf.int.length ? 'Elige al menos un interés.' : '';
+  $('cErr').textContent = e; if (e) return;
+  let c = clientes.find(x => x.id === cf.id);
+  if (!c) { c = {id: uid(), fecha: today(), reg: $('vend') ? $('vend').value : (cfg.vend || '')}; clientes.push(c); }
+  Object.assign(c, {nombre, tel, int: [...cf.int], notas: $('cNotas').value.trim(), acepta: $('cAcepta').checked, rev: Date.now()});
+  out.push({kind: 'clientes', row: cRow(c)});
+  put('clientes', clientes); put('out', out); drawNav(); sync();
+  const nuevo = !cf.id; cLimpiar(); drawClientes();
+  toast(nuevo ? `${nombre} guardado${c.acepta ? '' : ' (sin permiso de avisos: no entrará en las listas)'}` : 'Cambios guardados');
+  if (nuevo && c.acepta) setTimeout(() => cBienvenida(c.id), 200);
+}
+function cBienvenida(id) {
+  const c = clientes.find(x => x.id === id); if (!c) return;
+  const tienda = cfg.shop || 'La Esquinita de la Moda';
+  const txt = `¡Hola ${c.nombre.split(' ')[0]}! 👋 Te escribimos de *${tienda}*.\nTe avisaremos por aquí cuando lleguen novedades de: ${c.int.join(', ')}.\n\n📌 *Guarda este número en tus contactos* para que te lleguen los avisos.\nSi en algún momento ya no quieres recibirlos, solo respóndenos "BAJA".`;
+  ask('Bienvenida por WhatsApp', `<p>Se abre WhatsApp con el chat de ${esc(c.nombre)} y este mensaje (lo puedes editar antes de enviar):</p><p class="mut" style="white-space:pre-wrap">${esc(txt)}</p>`,
+    () => { window.open(waLink(c.tel, txt), '_blank'); }, 'Abrir WhatsApp');
+}
+function miembros(k) { return clientes.filter(c => c.acepta && c.int.includes(k) && c.tel.length === 10); }
+function msgPara(k, items) {
+  const tienda = cfg.shop || 'La Esquinita de la Moda';
+  const g = new Map();
+  for (const p of items || []) { const key = label(p) + '|' + p.precio; const o = g.get(key) || {n: label(p), precio: p.precio, tallas: new Set()}; if (p.talla && p.talla !== 'Pieza' && p.talla !== 'NA') o.tallas.add(p.talla); g.set(key, o); }
+  const lineas = [...g.values()].slice(0, 8).map(o => `• ${o.n}${o.tallas.size ? ' – tallas ' + [...o.tallas].join(', ') : ''} – ${money(o.precio)}`);
+  return [`¡Hola! 👋 Llegaron novedades de *${k.toLowerCase()}* a *${tienda}* 🛍️`, '', ...(lineas.length ? lineas : ['• (escribe aquí lo que llegó)']), '',
+    'Ven a verlas o pregúntanos por aquí. ¡Te las apartamos! 💕'].join('\n');
+}
+function drawAvisar() {
+  const rec = recientes(), recK = Object.keys(rec).sort((a, b) => rec[b].length - rec[a].length);
+  if (!aSel) aSel = recK[0] || intereses()[0];
+  $('aInt').innerHTML = intereses().map(k => { const n = miembros(k).length, r = rec[k] ? rec[k].length : 0;
+    return `<button type="button" class="chip" data-aint="${esc(k)}" aria-pressed="${k === aSel}">${esc(k)} · ${n}${r ? ' 🆕' : ''}</button>`; }).join('');
+  $('aRecent').textContent = recK.length ? 'Llegó en los últimos 7 días (🆕): ' + recK.map(k => `${k} (${rec[k].length})`).join(', ') + '.' : 'No hay altas en los últimos 7 días; escribe el mensaje a mano.';
+  const M = miembros(aSel), ya = new Set(expo[aSel] || []), nuevos = M.filter(c => !ya.has(c.id));
+  $('aListT').textContent = `Lista "Tiendita · ${aSel}"`;
+  $('aListS').textContent = `${M.length} cliente(s) con este interés y permiso de avisos · ${nuevos.length} nuevo(s) por agregar a la lista de WhatsApp.`;
+  $('aVcfNew').disabled = !nuevos.length; $('aVcfAll').disabled = !M.length; $('aMark').disabled = !nuevos.length;
+  $('aPeople').innerHTML = M.map(c => `<li><div><div class="t">${esc(c.nombre)}</div><div class="s">${esc(c.tel)}</div></div><div class="n">${ya.has(c.id) ? '<span class="badge ok">en la lista</span>' : '<span class="badge wait">nuevo</span>'}</div></li>`).join('')
+    || '<li class="empty">Nadie tiene este interés todavía.</li>';
+  if (!aMsgTouched) $('aMsg').value = msgPara(aSel, rec[aSel]);
+}
+async function bajarVcf(soloNuevos) {
+  const ya = new Set(expo[aSel] || []), L = miembros(aSel).filter(c => !soloNuevos || !ya.has(c.id));
+  if (!L.length) return toast('No hay contactos para descargar');
+  const v = L.map(c => ['BEGIN:VCARD', 'VERSION:3.0', `N:;${c.nombre};;;`, `FN:${c.nombre}`, `TEL;TYPE=CELL:+52${c.tel}`, `NOTE:Cliente Tiendita · ${c.int.join(', ')}`, 'END:VCARD'].join('\r\n')).join('\r\n');
+  const name = `Tiendita_${aSel.replace(/\W+/g, '_')}_${today()}.vcf`;
+  const file = new File([v], name, {type: 'text/vcard'});
+  try { if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: name}); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast(`${L.length} contacto(s) descargados`);
+}
+$('cQ').addEventListener('input', e => { cQ = e.target.value; drawClientes(); });
+$('cSave').onclick = cGuardar;
+$('cNew').onclick = cLimpiar;
+$('aVcfNew').onclick = () => bajarVcf(true);
+$('aVcfAll').onclick = () => bajarVcf(false);
+$('aMark').onclick = () => { const ids = miembros(aSel).map(c => c.id); ask('¿Ya los agregaste a la lista?', `<p>Los marco como agregados a "Tiendita · ${esc(aSel)}" en este teléfono. La próxima vez solo saldrán los nuevos.</p>`, () => { expo[aSel] = [...new Set([...(expo[aSel] || []), ...ids])]; put('expo', expo); drawAvisar(); }, 'Sí, ya están'); };
+$('aMsg').addEventListener('input', () => { aMsgTouched = true; });
+$('aSend').onclick = async () => {
+  const t = $('aMsg').value.trim(); if (!t) return;
+  try { await navigator.clipboard.writeText(t); toast('Mensaje copiado: abre la lista de difusión y pégalo'); } catch (e) {}
+  window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+};
+
 /* =========================================================== CORTE DE CAJA */
 let fondos = get('fondos', {});       // {fecha: {fondo, conteo}}
 let hj = null;                        // última consulta a la hoja
@@ -778,7 +926,7 @@ function saveAlta(keep) {
     while (folios.has(folio)) folio++;
     const row = toProdRow(r, folio, uid());
     altas.push({...row, sent: false}); out.push({kind: 'productos', row});
-    labels.push({sku: row.SKU, n: row['Piezas compradas']});
+    queueLabel(row, 'Alta');
     cfg.next = folio + 1;
     toast('Guardado ' + row.SKU + ' · ' + row['Piezas compradas'] + ' etiqueta(s) por imprimir');
   }
@@ -946,7 +1094,7 @@ function saveRes() {
     const row = toProdRow({clase: o.clase, tipo: o.tipo, sexo: o.sexo || 'NA', talla: l.t, color: l.c, desc: o.desc, origen: o.consig ? 'Consigna' : rd.origen, consig: o.consig,
       fecha: rd.fecha || today(), pzas: l.pz, costo: o.consig ? '' : +l.costo, precio: +l.precio}, folio, uid());
     altas.push({...row, sent: false}); out.push({kind: 'productos', row});
-    labels.push({sku: row.SKU, n: row['Piezas compradas']});
+    queueLabel(row, 'Resurtido');
     folios.add(folio); cfg.next = folio + 1; skus.push(row.SKU);
   }
   const pz = rd.lines.reduce((a, l) => a + l.pz, 0);
@@ -980,15 +1128,69 @@ function renderBarcodes(root) {
   if (!window.JsBarcode) return;
   root.querySelectorAll('svg.bc').forEach(s => { try { JsBarcode(s, s.dataset.code, {format: 'CODE128', width: 1.6, height: 34, fontSize: 13, margin: 0, textMargin: 1}); } catch (e) {} });
 }
+/* ---- etiquetas compartidas: lo que se captura en un dispositivo se puede imprimir en otro ---- */
+function etqPush(row) { row.Rev = Date.now(); out.push({kind: 'etiquetas', row: {...row}}); }
+function queueLabel(prow, origen) {
+  const row = {ID: uid(), SKU: prow.SKU, Piezas: prow['Piezas compradas'], 'Descripción': prow['Descripción'], Clase: prow.Clase, Tipo: prow.Tipo,
+    Talla: prow['Talla / Unidad'], Color: prow.Color, Precio: prow['Precio venta'], Origen: origen, Dispositivo: cfg.device || '', Capturista: prow.Capturista,
+    Fecha: today(), Estado: 'Pendiente', 'Impresa en': '', 'Fecha impresión': ''};
+  etqPush(row);
+  labels.push({sku: row.SKU, n: row.Piezas, eid: row.ID, row});
+}
+const etqP = r => ({sku: String(r.SKU), desc: r['Descripción'], clase: r.Clase, tipo: r.Tipo, talla: r.Talla, color: r.Color, precio: +r.Precio || 0});
+const lblP = l => index.get(l.sku) || (l.row ? etqP(l.row) : null);
+let remote = {list: [], at: 0, err: ''};
+async function fetchRemoteLabels(force) {
+  if (!cfg.url) return;
+  if (!navigator.onLine) { remote.err = 'Sin internet: no puedo consultar las de otros dispositivos.'; drawLabels(); return; }
+  if (!force && Date.now() - remote.at < 60000) return;
+  remote.err = 'Consultando…'; drawRemote();
+  try {
+    const j = await (await fetch(cfg.url + (cfg.url.includes('?') ? '&' : '?') + 'accion=etiquetas&token=' + encodeURIComponent(cfg.token))).json();
+    if (!j.ok) throw new Error(j.error || 'error');
+    remote = {list: j.etiquetas || [], at: Date.now(), err: ''};
+    // lo de mi lista que ya se imprimió en otro dispositivo (y aquí ya se envió) se quita
+    const pend = new Set(remote.list.map(r => r.ID)), enOut = new Set(out.filter(x => x.kind === 'etiquetas').map(x => x.row.ID));
+    const antes = labels.length;
+    labels = labels.filter(l => !l.eid || pend.has(l.eid) || enOut.has(l.eid));
+    if (labels.length !== antes) { put('labels', labels); toast((antes - labels.length) + ' etiqueta(s) ya se imprimieron en otro dispositivo'); drawNav(); }
+  } catch (e) { remote.at = Date.now(); remote.err = 'No se pudo consultar la hoja. ¿Ya actualizaste el script?'; }
+  drawLabels();
+}
+function traerEtq(ids) {
+  let n = 0;
+  for (const r of remote.list) {
+    if (ids && !ids.includes(r.ID)) continue;
+    if (labels.some(l => l.eid === r.ID)) continue;
+    labels.push({sku: String(r.SKU), n: +r.Piezas || 1, eid: r.ID, row: r}); n++;
+  }
+  put('labels', labels); drawNav(); drawLabels(); if (n) toast(n + ' producto(s) agregados a tu lista');
+}
+function marcarImpresas() {
+  for (const l of labels) if (l.eid && l.row) etqPush({...l.row, Estado: 'Impresa', 'Impresa en': cfg.device || 'otro dispositivo', 'Fecha impresión': today()});
+  put('out', out); sync();
+}
+function drawRemote() {
+  const mine = new Set(labels.map(l => l.eid).filter(Boolean));
+  const L = remote.list.filter(r => !mine.has(r.ID));
+  $('lblRemoteMsg').textContent = remote.err || (L.length ? `${L.length} producto(s) dados de alta en otros dispositivos esperan su etiqueta.` : remote.at ? 'No hay etiquetas pendientes en otros dispositivos.' : 'Lo que se da de alta o se resurte en cualquier teléfono aparece aquí para imprimirlo desde este dispositivo.');
+  $('lblRemoteList').innerHTML = L.map(r => `<li><div><div class="t">${esc(r.SKU)} · ${r.Piezas} etiqueta(s)</div><div class="s">${esc(label(etqP(r)))} · ${money(r.Precio)}<br>${esc(r.Origen || '')} en ${esc(r.Dispositivo || 'otro dispositivo')}${r.Capturista ? ' por ' + esc(r.Capturista) : ''} · ${esc(fmtF(String(r.Fecha || '')))}</div></div>
+    <div class="n"><button type="button" class="btn small main" data-etqget="${esc(r.ID)}">Traer</button><br><button type="button" class="btn small ghost" data-etqdesc="${esc(r.ID)}" style="margin-top:6px">Descartar</button></div></li>`).join('');
+  $('lblRemoteAct').hidden = L.length < 2;
+}
+$('lblRemoteRef').onclick = () => fetchRemoteLabels(true);
+$('lblRemoteAll').onclick = () => traerEtq(null);
+
 function drawLabels() {
+  drawRemote();
   $('lblFmt').value = cfg.fmt || 'thermal';
-  $('lblList').innerHTML = labels.map((l, i) => { const p = index.get(l.sku) || {sku: l.sku, precio: 0};
+  $('lblList').innerHTML = labels.map((l, i) => { const p = lblP(l) || {sku: l.sku, precio: 0};
     return `<li><div><div class="t">${esc(l.sku)}</div><div class="s">${esc(label(p))}${p.talla ? ' · ' + esc(p.talla) : ''} · ${money(p.precio)}</div></div>
     <div class="n"><div class="stepper"><button type="button" class="btn" data-lq="${i}" data-d="-1" aria-label="Menos">−</button><input value="${l.n}" data-ln="${i}" inputmode="numeric" style="width:56px" aria-label="Cantidad"><button type="button" class="btn" data-lq="${i}" data-d="1" aria-label="Más">+</button></div></div>
     <div class="ops"><button type="button" class="btn small ghost" data-lrm="${i}">Quitar</button></div></li>`; }).join('') || '<li class="empty">No hay etiquetas por imprimir. Al dar de alta productos aparecen aquí.</li>';
   const n = labels.reduce((a, l) => a + l.n, 0);
   $('lblFigs').innerHTML = `<div><b>${n}</b><span>Etiquetas</span></div><div><b>${(cfg.fmt === 'sheet') ? Math.ceil(n / 30) : n}</b><span>${cfg.fmt === 'sheet' ? 'Hojas' : 'Etiquetas térmicas'}</span></div>`;
-  const first = labels[0] && index.get(labels[0].sku);
+  const first = labels[0] && lblP(labels[0]);
   $('lblPrev').innerHTML = first ? lblHtml(first) : '<span class="hint">Sin etiquetas.</span>';
   renderBarcodes($('lblPrev'));
   $('printBtn').disabled = !n;
@@ -1001,18 +1203,18 @@ $('lblAdd').onclick = () => { const v = $('lblIn').value.trim().toUpperCase(); c
 function addLabel(sku) {
   const l = labels.find(x => x.sku === sku), p = index.get(sku), n = Math.max(1, Math.round(+(p && p.comp) || 1));
   if (l) l.n++; else { labels.push({sku, n}); if (n > 1) toast(`${sku}: ${n} etiquetas (una por pieza del lote). Ajusta con − / +`); } put('labels', labels); $('lblIn').value = ''; $('lblSugg').hidden = true; drawNav(); drawLabels(); }
-$('lblClear').onclick = () => { if (!labels.length) return; ask('¿Vaciar la lista de etiquetas?', '<p>Úsalo después de imprimir. Los productos no se borran.</p>', () => { labels = []; put('labels', labels); drawNav(); drawLabels(); }); };
+$('lblClear').onclick = () => { if (!labels.length) return; ask('¿Vaciar la lista de etiquetas?', '<p>Las quito solo de este dispositivo. Las que vienen de altas siguen pendientes para imprimirse en otro (por ejemplo, la Mac). Los productos no se borran.</p>', () => { labels = []; put('labels', labels); drawNav(); drawLabels(); }); };
 $('printBtn').onclick = () => {
   const pr = $('print'); const fmt = cfg.fmt || 'thermal';
   pr.className = fmt;
-  const items = []; labels.forEach(l => { const p = index.get(l.sku); if (p) for (let i = 0; i < l.n; i++) items.push(p); });
+  const items = []; labels.forEach(l => { const p = lblP(l); if (p) for (let i = 0; i < l.n; i++) items.push(p); });
   pr.innerHTML = items.map(lblHtml).join('');
   renderBarcodes(pr);
   let ps = document.getElementById('pageStyle'); if (!ps) { ps = document.createElement('style'); ps.id = 'pageStyle'; document.head.appendChild(ps); }
   ps.textContent = fmt === 'thermal' ? '@page{size:50mm 25mm;margin:0}' : '@page{size:letter;margin:.5in .19in}';
   setTimeout(() => {
     window.print();
-    ask('¿Salieron bien las etiquetas?', '<p>Si sí, vacío la lista para no imprimirlas dos veces.</p>', () => { labels = []; put('labels', labels); drawNav(); drawLabels(); }, 'Sí, vaciar');
+    ask('¿Salieron bien las etiquetas?', '<p>Si sí, vacío la lista y las marco como impresas para que ya no aparezcan en los otros dispositivos.</p>', () => { marcarImpresas(); labels = []; put('labels', labels); drawNav(); drawLabels(); }, 'Sí, vaciar');
   }, 150);
 };
 
@@ -1026,19 +1228,22 @@ async function sync(force) {
     while (out.length) {
       const batch = out.slice(0, 300);
       const body = {token: cfg.token, productos: batch.filter(x => x.kind === 'productos').map(x => x.row), ventas: batch.filter(x => x.kind === 'ventas').map(x => x.row),
-        apartados: batch.filter(x => x.kind === 'apartados').map(x => x.row), abonos: batch.filter(x => x.kind === 'abonos').map(x => x.row)};
+        apartados: batch.filter(x => x.kind === 'apartados').map(x => x.row), abonos: batch.filter(x => x.kind === 'abonos').map(x => x.row),
+        etiquetas: batch.filter(x => x.kind === 'etiquetas').map(x => x.row), clientes: batch.filter(x => x.kind === 'clientes').map(x => x.row)};
       const res = await fetch(cfg.url, {method: 'POST', body: JSON.stringify(body), headers: {'Content-Type': 'text/plain;charset=utf-8'}});
       const j = await res.json();
       if (!j.ok) throw new Error(j.error || 'Error del servidor');
       const ok = new Set(j.aceptados || []);
       if (!ok.size) throw new Error('La hoja no aceptó los registros');
-      const okKey = x => x.kind === 'apartados' ? x.row.ID + '#' + x.row.Rev : x.row.ID;
+      const okKey = x => ['apartados', 'etiquetas', 'clientes'].includes(x.kind) ? x.row.ID + '#' + x.row.Rev : x.row.ID;
       const antes = out.length;
       out = out.filter(x => !ok.has(okKey(x)));
       if (out.length === antes) throw new Error('La hoja no aceptó los registros (¿falta actualizar el script?)');
       const now = Date.now();
       for (const a of apart) { if (ok.has(a.id + '#' + a.rev)) a.sentAt = now; for (const b of a.abonos) if (ok.has(b.ID)) { b.sent = true; b.sentAt = now; } }
       put('apart', apart);
+      for (const c of clientes) if (ok.has(c.id + '#' + c.rev)) c.sentAt = now;
+      put('clientes', clientes);
       for (const v of ventas) if (ok.has(v.ID)) { v.sent = true; v.sentAt = now; }
       for (const a of altas) if (ok.has(a.ID)) { a.sent = true; a.sentAt = now; }
       put('out', out); put('ventas', ventas); put('altas', altas);
@@ -1059,6 +1264,7 @@ async function fetchCat() {
   cat = {productos: j.productos || [], vendedoras: j.vendedoras || [], consignatarios: j.consignatarios || [], maxFolio: j.maxFolio || {}, hora: j.hora || new Date().toISOString(), fetchedAt: Date.now()};
   put('cat', cat);
   if (Array.isArray(j.apartados)) mergeApartados(j.apartados, cat.fetchedAt);
+  if (Array.isArray(j.clientes)) mergeClientes(j.clientes);
   const base = Math.floor((WHO[cfg.who] || cfg.next) / 10000) * 10000;
   const mx = Number(cat.maxFolio[base] || 0);
   if (mx >= cfg.next) { cfg.next = mx + 1; put('cfg', cfg); }
@@ -1082,6 +1288,8 @@ function drawEnvios() {
   const oTxt = x => x.kind === 'ventas' ? ['Venta · ' + x.row.SKU, x.row.Ticket + ' · ' + x.row.Piezas + ' pz · ' + money(x.row['Precio cobrado'])]
     : x.kind === 'productos' ? ['Producto · ' + x.row.SKU, x.row['Descripción']]
     : x.kind === 'apartados' ? ['Apartado · ' + x.row.Folio, x.row.Cliente + ' · ' + x.row.Estado + ' · ' + money(x.row.Total)]
+    : x.kind === 'etiquetas' ? ['Etiqueta · ' + x.row.SKU, x.row.Estado + ' · ' + x.row.Piezas + ' pz']
+    : x.kind === 'clientes' ? ['Cliente · ' + x.row.Nombre, x.row.Intereses || 'sin intereses']
     : [x.row.Tipo + ' · ' + x.row.Folio, money(x.row.Monto) + (x.row['Forma de pago'] ? ' · ' + x.row['Forma de pago'] : '')];
   $('outList').innerHTML = out.slice(-80).reverse().map(x => { const [a, b] = oTxt(x); return `<li><div><div class="t">${esc(a)}</div><div class="s">${esc(b)}</div></div><div class="n">${esc(x.row.Fecha || x.row['Fecha alta'])}</div></li>`; }).join('') || '<li class="empty">Nada pendiente.</li>';
 }
@@ -1155,6 +1363,14 @@ document.addEventListener('click', ev => {
   const ds = b.dataset;
   if (ds.nav) return go(ds.nav);
   if (ds.vmode) { vmode = ds.vmode; drawVender(); return; }
+  if (ds.etqget) return traerEtq([ds.etqget]);
+  if (ds.etqdesc) { const r = remote.list.find(x => x.ID === ds.etqdesc); if (r) ask('¿Descartar esta etiqueta?', `<p>${esc(r.SKU)} ya no aparecerá como pendiente en ningún dispositivo.</p>`, () => { etqPush({...r, Estado: 'Descartada'}); remote.list = remote.list.filter(x => x.ID !== r.ID); put('out', out); sync(); drawLabels(); }, 'Descartar'); return; }
+  if (ds.cmode) { cmode = ds.cmode; drawClientes(); return; }
+  if (ds.cint) { const k = ds.cint, i = cf.int.indexOf(k); if (i >= 0) cf.int.splice(i, 1); else cf.int.push(k); drawCForm(); return; }
+  if (ds.cintnew) { const t = prompt('Nuevo interés (por ejemplo: Tenis)'); if (t && t.trim()) { const k = t.trim(); if (!intereses().includes(k)) { extraInt.push(k); put('extraInt', extraInt); } if (!cf.int.includes(k)) cf.int.push(k); drawCForm(); } return; }
+  if (ds.cedit) return cEdit(ds.cedit);
+  if (ds.cwa) return cBienvenida(ds.cwa);
+  if (ds.aint) { aSel = ds.aint; aMsgTouched = false; drawAvisar(); return; }
   if (ds.cbpick !== undefined) return cbPick(+ds.cbpick);
   if (ds.cbsin) return cbSinTicket();
   if (ds.cbforma) { cb.forma = ds.cbforma; cbSaveSt(); drawCambio(); return; }
@@ -1245,5 +1461,5 @@ $('installBanner').hidden = !!standalone || !/iphone|ipad|android/i.test(navigat
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
-rebuildIndex(); drawNav(); drawView(); sync();
+rebuildIndex(); drawNav(); drawView(); sync(); if (view === 'etiquetas') fetchRemoteLabels();
 })();
