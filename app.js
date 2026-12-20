@@ -98,7 +98,7 @@ function drawNav() {
   document.querySelectorAll('nav.tabs').forEach(n => n.innerHTML = html);
   document.querySelectorAll('main>section').forEach(s => s.hidden = s.dataset.view !== view);
 }
-function go(v) { if (v === 'etiquetas') setTimeout(() => fetchRemoteLabels(), 50); view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); drawNav(); drawView(); if (v !== 'vender') stopCam(); window.scrollTo(0, 0); }
+function go(v) { if (v === 'ajustes' && !pinOk()) return pedirPin('Ajustes está protegido con PIN', () => go('ajustes')); if (v === 'etiquetas') setTimeout(() => fetchRemoteLabels(), 50); view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); drawNav(); drawView(); if (v !== 'vender') stopCam(); window.scrollTo(0, 0); }
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(x => x[0] === v) && v !== view) go(v); });
 
 function drawView() {
@@ -115,8 +115,33 @@ function drawView() {
 /* ---------------- diálogo y aviso ---------------- */
 let dlgCb = null;
 function ask(t, html, cb, okTxt) { $('dlgT').textContent = t; $('dlgP').innerHTML = html; $('dlgOk').textContent = okTxt || 'Sí'; dlgCb = cb; $('dlg').classList.add('on'); }
-$('dlgOk').onclick = () => { const cb = dlgCb; if (cb && cb() === false) return; dlgCb = null; $('dlg').classList.remove('on'); };
-$('dlgNo').onclick = () => { $('dlg').classList.remove('on'); dlgCb = null; };
+let dlgNoCb = null;
+$('dlgOk').onclick = () => { const cb = dlgCb; if (!cb && !$('dlg').classList.contains('on')) return; dlgCb = null; if (cb && cb() === false) { dlgCb = cb; return; } dlgNoCb = null; $('dlg').classList.remove('on'); };
+/* Botones que tardan: muestran "Enviando…" con un círculo girando y no se pueden presionar otra vez hasta terminar */
+async function busy(btn, label, fn) {
+  if (!btn || btn.dataset.busy) return;
+  btn.dataset.busy = '1'; const html = btn.innerHTML, t0 = Date.now();
+  btn.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); btn.innerHTML = `<span class="spin" aria-hidden="true"></span>${label}`;
+  try { await fn(); } finally {
+    const wait = Math.max(0, 500 - (Date.now() - t0)); // que alcance a verse
+    setTimeout(() => { btn.innerHTML = html; btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); delete btn.dataset.busy; }, wait);
+  }
+}
+// al tocar un botón, crece un instante para que se note que sí se tocó
+document.addEventListener('pointerdown', ev => {
+  const b = ev.target.closest('button, .chip, .bottomnav a, [role=button]'); if (!b || b.disabled) return;
+  b.classList.remove('tap'); void b.offsetWidth; b.classList.add('tap');
+  b.addEventListener('animationend', () => b.classList.remove('tap'), {once: true});
+  if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) {}
+}, true);
+// evita el doble toque en botones principales (Cobrar, Guardar, Apartar…): ignora un segundo toque en menos de 0.8 s
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('.btn.main, #apartar, #dlgOk'); if (!b) return;
+  const now = Date.now();
+  if (b._t && now - b._t < 800) { ev.stopImmediatePropagation(); ev.preventDefault(); return; }
+  b._t = now;
+}, true);
+$('dlgNo').onclick = () => { $('dlg').classList.remove('on'); dlgCb = null; const f = dlgNoCb; dlgNoCb = null; if (f) f(); };
 let tt; function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2800); }
 
 /* =========================================================== VENDER */
@@ -374,7 +399,7 @@ function cbGuardar() {
     toast('Cambio ' + tnum(ticket) + ' registrado' + (c.dif > 0 ? ' · cobrar ' + money(c.dif) : ''));
   }, 'Registrar');
 }
-$('cbBuscar').onclick = () => cbBuscar($('cbQ').value);
+$('cbBuscar').onclick = () => busy($('cbBuscar'), 'Buscando…', () => cbBuscar($('cbQ').value));
 $('cbQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cbBuscar(e.target.value); } });
 $('cbNewAdd').onclick = () => cbAddNew($('cbNew').value);
 $('cbNew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cbAddNew(e.target.value); } });
@@ -832,7 +857,7 @@ function drawHoja() {
     <div class="actions"><a class="btn main" href="https://wa.me/?text=${encodeURIComponent(hojaTexto(r))}" target="_blank" rel="noopener">Enviar por WhatsApp</a><button class="btn" type="button" id="hjCopy">Copiar texto</button></div>`;
   $('hjCopy').onclick = async () => { try { await navigator.clipboard.writeText(hojaTexto(r)); toast('Copiado'); } catch (e) { toast('No se pudo copiar'); } };
 }
-$('hjBtn').onclick = consultarHoja;
+$('hjBtn').onclick = () => busy($('hjBtn'), 'Consultando…', consultarHoja);
 
 /* =========================================================== ALTA */
 const dv = f => draft[f] === OTHER ? (draft['o' + f] || '').trim() : (draft[f] || '');
@@ -891,7 +916,33 @@ function drawAlta() {
     .map(([a, b]) => `<div><b>${esc(b)}</b><span>${a}</span></div>`).join('');
   $('altaList').innerHTML = altas.slice(-60).reverse().map(a => `<li><div><div class="t">${esc(a.SKU)}</div><div class="s">${esc([a.Tipo, a.Color, a['Talla / Unidad'], a['Descripción'] !== autoDesc(a.Tipo, a.Color) ? a['Descripción'] : ''].filter(Boolean).join(' · '))}${a.Consignatario ? ' · consigna ' + esc(a.Consignatario) : ''}</div></div>
     <div class="n">${a['Piezas compradas']} pz · ${money(a['Precio venta'])}<br>${a.sent ? '<span class="badge ok">Enviado</span>' : '<span class="badge wait">Pendiente</span>'}</div>
-    ${a.sent ? '' : `<div class="ops"><button type="button" class="btn small" data-edit="${esc(a.ID)}">Editar</button><button type="button" class="btn small ghost" data-del="${esc(a.ID)}">Borrar</button></div>`}</li>`).join('') || '<li class="empty">Aún no hay productos capturados en este teléfono.</li>';
+    ${a.sent ? `<div class="ops"><button type="button" class="btn small" data-fix="${esc(a.ID)}">Editar</button></div>` : `<div class="ops"><button type="button" class="btn small" data-edit="${esc(a.ID)}">Editar</button><button type="button" class="btn small ghost" data-del="${esc(a.ID)}">Borrar</button></div>`}</li>`).join('') || '<li class="empty">Aún no hay productos capturados en este teléfono.</li>';
+}
+/* Editar un producto que ya se envió a la hoja: solo lo que no cambia el SKU */
+function editarEnviado(id) {
+  const a = altas.find(x => x.ID === id); if (!a) return;
+  const f = (k, lbl, v, attrs = '') => `<label for="${k}" style="margin-top:8px">${lbl}</label><input id="${k}" value="${esc(v ?? '')}" ${attrs}>`;
+  ask('Editar ' + a.SKU, `<p class="hint" style="margin:0 0 4px">${esc(a.Clase)} · ${esc(a.Tipo)} · ${esc(a['Talla / Unidad'])}. La clase, el tipo y la talla forman el SKU y ya no se pueden cambiar; si están mal, avísale a quien maneja la hoja.</p>` +
+    f('fxDesc', 'Descripción', a['Descripción'], 'maxlength="80"') + f('fxColor', 'Color / modelo', a.Color) +
+    `<div class="row"><div>${f('fxPz', 'Piezas compradas', a['Piezas compradas'], 'type="number" inputmode="numeric" min="1"')}</div><div>${f('fxPrecio', 'Precio de venta', a['Precio venta'], 'type="number" inputmode="decimal" min="0"')}</div></div>` +
+    (a.Consignatario ? '' : f('fxCosto', 'Costo unitario', a['Costo unitario'], 'type="number" inputmode="decimal" min="0"')) +
+    '<p class="hint" id="fxErr" style="color:var(--warn)"></p>', () => {
+    const v = id => $(id) ? $(id).value.trim() : undefined;
+    const ed = {'Descripción': v('fxDesc') || autoDesc(a.Tipo, v('fxColor')), Color: v('fxColor'), 'Piezas compradas': Number(v('fxPz')), 'Precio venta': Number(v('fxPrecio'))};
+    if (!a.Consignatario) ed['Costo unitario'] = Number(v('fxCosto'));
+    if (!(ed['Piezas compradas'] >= 1)) { $('fxErr').textContent = 'Las piezas deben ser al menos 1.'; return false; }
+    if (!(ed['Precio venta'] > 0)) { $('fxErr').textContent = 'Escribe el precio de venta.'; return false; }
+    const cambios = Object.keys(ed).filter(k => String(ed[k] ?? '') !== String(a[k] ?? ''));
+    if (!cambios.length) { toast('Sin cambios'); return; }
+    const dPz = ed['Piezas compradas'] - Number(a['Piezas compradas'] || 0);
+    const row = {ID: a.ID, SKU: a.SKU, Rev: Date.now()}; cambios.forEach(k => { row[k] = ed[k]; a[k] = ed[k]; });
+    out.push({kind: 'ediciones', row});
+    // que se vea igual en este dispositivo sin esperar al catálogo
+    const p = cat.productos.find(x => x[0] === a.SKU);
+    if (p) { p[1] = a['Descripción']; p[5] = a.Color; p[7] = a['Precio venta']; if (dPz) { p[8] += dPz; p[14] = (p[14] || 0) + dPz; } put('cat', cat); }
+    for (const l of labels) if (l.sku === a.SKU && l.row) Object.assign(l.row, {'Descripción': a['Descripción'], Color: a.Color, Precio: a['Precio venta']});
+    put('altas', altas); put('out', out); put('labels', labels); rebuildIndex(); drawNav(); drawView(); sync();
+    toast(a.SKU + ' corregido'); }, 'Guardar cambios');
 }
 function check(r) {
   if (!r.clase) return 'Elige la clase.';
@@ -1148,7 +1199,8 @@ async function fetchRemoteLabels(force) {
   try {
     const j = await (await fetch(cfg.url + (cfg.url.includes('?') ? '&' : '?') + 'accion=etiquetas&token=' + encodeURIComponent(cfg.token))).json();
     if (!j.ok) throw new Error(j.error || 'error');
-    remote = {list: j.etiquetas || [], at: Date.now(), err: ''};
+    const yaHechas = new Set(out.filter(x => x.kind === 'etiquetas' && x.row.Estado !== 'Pendiente').map(x => x.row.ID));
+    remote = {list: (j.etiquetas || []).filter(r => !yaHechas.has(r.ID)), at: Date.now(), err: ''};
     // lo de mi lista que ya se imprimió en otro dispositivo (y aquí ya se envió) se quita
     const pend = new Set(remote.list.map(r => r.ID)), enOut = new Set(out.filter(x => x.kind === 'etiquetas').map(x => x.row.ID));
     const antes = labels.length;
@@ -1167,18 +1219,21 @@ function traerEtq(ids) {
   put('labels', labels); drawNav(); drawLabels(); if (n) toast(n + ' producto(s) agregados a tu lista');
 }
 function marcarImpresas() {
-  for (const l of labels) if (l.eid && l.row) etqPush({...l.row, Estado: 'Impresa', 'Impresa en': cfg.device || 'otro dispositivo', 'Fecha impresión': today()});
-  put('out', out); sync();
+  const hechas = new Set();
+  for (const l of labels) if (l.eid && l.row) { etqPush({...l.row, Estado: 'Impresa', 'Impresa en': cfg.device || 'otro dispositivo', 'Fecha impresión': today()}); hechas.add(l.eid); }
+  remote.list = remote.list.filter(r => !hechas.has(r.ID)); // ya no se muestran como pendientes aquí
+  put('out', out); sync().then(() => { remote.at = 0; if (view === 'etiquetas') fetchRemoteLabels(true); });
 }
 function drawRemote() {
   const mine = new Set(labels.map(l => l.eid).filter(Boolean));
+  for (const x of out) if (x.kind === 'etiquetas' && x.row.Estado !== 'Pendiente') mine.add(x.row.ID); // impresas o descartadas que aún se están enviando
   const L = remote.list.filter(r => !mine.has(r.ID));
   $('lblRemoteMsg').textContent = remote.err || (L.length ? `${L.length} producto(s) dados de alta en otros dispositivos esperan su etiqueta.` : remote.at ? 'No hay etiquetas pendientes en otros dispositivos.' : 'Lo que se da de alta o se resurte en cualquier teléfono aparece aquí para imprimirlo desde este dispositivo.');
   $('lblRemoteList').innerHTML = L.map(r => `<li><div><div class="t">${esc(r.SKU)} · ${r.Piezas} etiqueta(s)</div><div class="s">${esc(label(etqP(r)))} · ${money(r.Precio)}<br>${esc(r.Origen || '')} en ${esc(r.Dispositivo || 'otro dispositivo')}${r.Capturista ? ' por ' + esc(r.Capturista) : ''} · ${esc(fmtF(String(r.Fecha || '')))}</div></div>
     <div class="n"><button type="button" class="btn small main" data-etqget="${esc(r.ID)}">Traer</button><br><button type="button" class="btn small ghost" data-etqdesc="${esc(r.ID)}" style="margin-top:6px">Descartar</button></div></li>`).join('');
   $('lblRemoteAct').hidden = L.length < 2;
 }
-$('lblRemoteRef').onclick = () => fetchRemoteLabels(true);
+$('lblRemoteRef').onclick = () => busy($('lblRemoteRef'), 'Consultando…', () => fetchRemoteLabels(true));
 $('lblRemoteAll').onclick = () => traerEtq(null);
 
 function drawLabels() {
@@ -1229,13 +1284,14 @@ async function sync(force) {
       const batch = out.slice(0, 300);
       const body = {token: cfg.token, productos: batch.filter(x => x.kind === 'productos').map(x => x.row), ventas: batch.filter(x => x.kind === 'ventas').map(x => x.row),
         apartados: batch.filter(x => x.kind === 'apartados').map(x => x.row), abonos: batch.filter(x => x.kind === 'abonos').map(x => x.row),
-        etiquetas: batch.filter(x => x.kind === 'etiquetas').map(x => x.row), clientes: batch.filter(x => x.kind === 'clientes').map(x => x.row)};
+        etiquetas: batch.filter(x => x.kind === 'etiquetas').map(x => x.row), clientes: batch.filter(x => x.kind === 'clientes').map(x => x.row),
+        ediciones: batch.filter(x => x.kind === 'ediciones').map(x => x.row)};
       const res = await fetch(cfg.url, {method: 'POST', body: JSON.stringify(body), headers: {'Content-Type': 'text/plain;charset=utf-8'}});
       const j = await res.json();
       if (!j.ok) throw new Error(j.error || 'Error del servidor');
       const ok = new Set(j.aceptados || []);
       if (!ok.size) throw new Error('La hoja no aceptó los registros');
-      const okKey = x => ['apartados', 'etiquetas', 'clientes'].includes(x.kind) ? x.row.ID + '#' + x.row.Rev : x.row.ID;
+      const okKey = x => ['apartados', 'etiquetas', 'clientes', 'ediciones'].includes(x.kind) ? x.row.ID + '#' + x.row.Rev : x.row.ID;
       const antes = out.length;
       out = out.filter(x => !ok.has(okKey(x)));
       if (out.length === antes) throw new Error('La hoja no aceptó los registros (¿falta actualizar el script?)');
@@ -1253,6 +1309,7 @@ async function sync(force) {
     st.last = new Date().toISOString(); st.err = ''; put('st', st);
   } catch (e) {
     st.err = navigator.onLine ? String(e.message || e) : 'Sin internet'; put('st', st);
+    if (/Token incorrecto/i.test(st.err) && cfg.token) { syncing = false; desconectar('La hoja ya no acepta este dispositivo (cambiaron el token). Pide el enlace de configuración nuevo.'); return; }
   } finally {
     syncing = false; rebuildIndex(); drawNav(); drawView();
   }
@@ -1282,7 +1339,7 @@ function drawEnvios() {
   const nv = out.filter(x => x.kind === 'ventas').length, np = out.filter(x => x.kind === 'productos').length, na = out.length - nv - np;
   const last = st.last ? new Date(st.last).toLocaleString('es-MX', {dateStyle: 'short', timeStyle: 'short'}) : 'nunca';
   const ch = cat.fetchedAt ? new Date(cat.fetchedAt).toLocaleString('es-MX', {dateStyle: 'short', timeStyle: 'short'}) : 'nunca';
-  $('sendFigs').innerHTML = [['Ventas por enviar', nv], ['Productos por enviar', np], ...(na ? [['Movimientos de apartados', na]] : []), ['Último envío', last], ['Catálogo del', ch], ['Productos en catálogo', index.size]]
+  $('sendFigs').innerHTML = [['Ventas por enviar', nv], ['Productos por enviar', np], ...(na ? [['Otros movimientos', na]] : []), ['Último envío', last], ['Catálogo del', ch], ['Productos en catálogo', index.size]]
     .map(([a, b]) => `<div><b>${esc(b)}</b><span>${a}</span></div>`).join('');
   $('sendMsg').textContent = !cfg.url ? 'Configura la conexión en Ajustes.' : st.err ? 'Último intento: ' + st.err : (navigator.onLine ? 'Conectado.' : 'Sin internet: se enviará solo cuando vuelva la señal.');
   const oTxt = x => x.kind === 'ventas' ? ['Venta · ' + x.row.SKU, x.row.Ticket + ' · ' + x.row.Piezas + ' pz · ' + money(x.row['Precio cobrado'])]
@@ -1290,11 +1347,12 @@ function drawEnvios() {
     : x.kind === 'apartados' ? ['Apartado · ' + x.row.Folio, x.row.Cliente + ' · ' + x.row.Estado + ' · ' + money(x.row.Total)]
     : x.kind === 'etiquetas' ? ['Etiqueta · ' + x.row.SKU, x.row.Estado + ' · ' + x.row.Piezas + ' pz']
     : x.kind === 'clientes' ? ['Cliente · ' + x.row.Nombre, x.row.Intereses || 'sin intereses']
+    : x.kind === 'ediciones' ? ['Corrección · ' + x.row.SKU, Object.keys(x.row).filter(k => !['ID', 'SKU', 'Rev'].includes(k)).join(', ')]
     : [x.row.Tipo + ' · ' + x.row.Folio, money(x.row.Monto) + (x.row['Forma de pago'] ? ' · ' + x.row['Forma de pago'] : '')];
   $('outList').innerHTML = out.slice(-80).reverse().map(x => { const [a, b] = oTxt(x); return `<li><div><div class="t">${esc(a)}</div><div class="s">${esc(b)}</div></div><div class="n">${esc(x.row.Fecha || x.row['Fecha alta'])}</div></li>`; }).join('') || '<li class="empty">Nada pendiente.</li>';
 }
-$('sendNow').onclick = () => { if (!cfg.url) return go('ajustes'); sync('send'); };
-$('catNow').onclick = () => { if (!cfg.url) return go('ajustes'); sync(true); };
+$('sendNow').onclick = () => { if (!cfg.url) return go('ajustes'); busy($('sendNow'), 'Enviando…', () => sync('send')); };
+$('catNow').onclick = () => { if (!cfg.url) return go('ajustes'); busy($('catNow'), 'Actualizando…', () => sync(true)); };
 $('syncBtn').onclick = () => go('envios');
 $('csvPend').onclick = () => {
   const v = out.filter(x => x.kind === 'ventas').map(x => x.row), p = out.filter(x => x.kind === 'productos').map(x => x.row);
@@ -1318,8 +1376,10 @@ function drawAjustes() {
   $('cfUrl').value = cfg.url || ''; $('cfTok').value = cfg.token || ''; $('cfDev').value = cfg.device || '';
   $('cfWho').innerHTML = Object.keys(WHO).map(w => `<option>${esc(w)}</option>`).join(''); $('cfWho').value = cfg.who;
   $('cfFolio').value = cfg.next; $('cfShop').value = cfg.shop || '';
+  drawSeguridad();
 }
-$('cfSave').onclick = async () => {
+$('cfSave').onclick = () => busy($('cfSave'), 'Probando…', guardarAjustes);
+async function guardarAjustes() {
   cfg.url = $('cfUrl').value.trim(); cfg.token = $('cfTok').value.trim(); cfg.device = $('cfDev').value.trim(); put('cfg', cfg);
   if (!cfg.url) return;
   $('cfMsg').textContent = 'Probando…';
@@ -1399,6 +1459,7 @@ document.addEventListener('click', ev => {
     if (v === OTHER) { const el = $('o' + f.charAt(0).toUpperCase() + f.slice(1)); if (el) el.focus(); }
     return;
   }
+  if (ds.fix) return editarEnviado(ds.fix);
   if (ds.edit) {
     const a = altas.find(x => x.ID === ds.edit); if (!a) return;
     const inL = (l, v) => (l || []).includes(v);
@@ -1446,6 +1507,76 @@ window.addEventListener('online', () => sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 setInterval(() => { if (out.length) sync(); }, 60e3);
 
+/* =========================================================== SEGURIDAD (PIN) */
+let sec = get('sec', {h: '', salt: '', lockOpen: false, fails: 0, waitUntil: 0}), unlockedUntil = 0, pinCb = null, hiddenAt = 0;
+const UNLOCK_MS = 5 * 60e3;
+async function hashPin(pin, salt) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function pinOk() { return !sec.h || Date.now() < unlockedUntil; }
+function pedirPin(msg, cb, cerrable = true) {
+  pinCb = cb || null; $('lockMsg').textContent = msg; $('lockErr').textContent = ''; $('lockPin').value = '';
+  $('lockCancel').hidden = !cerrable; $('lock').classList.add('on'); document.body.classList.add('locked');
+  setTimeout(() => $('lockPin').focus(), 60);
+}
+function cerrarLock() { $('lock').classList.remove('on'); document.body.classList.remove('locked'); }
+async function probarPin() {
+  const now = Date.now();
+  if (sec.waitUntil > now) { $('lockErr').textContent = `Demasiados intentos. Espera ${Math.ceil((sec.waitUntil - now) / 1000)} segundos.`; return; }
+  const pin = $('lockPin').value.trim();
+  if (await hashPin(pin, sec.salt) === sec.h) {
+    sec.fails = 0; put('sec', sec); unlockedUntil = Date.now() + UNLOCK_MS; cerrarLock();
+    const cb = pinCb; pinCb = null; if (cb) cb(); return;
+  }
+  sec.fails = (sec.fails || 0) + 1; $('lockPin').value = '';
+  if (sec.fails >= 10) { put('sec', sec); desconectar('Se equivocaron 10 veces de PIN: borré los datos de este dispositivo.'); return; }
+  if (sec.fails % 5 === 0) sec.waitUntil = Date.now() + 30e3;
+  put('sec', sec);
+  $('lockErr').textContent = `PIN incorrecto (${sec.fails} de 10). ` + (sec.fails >= 5 ? 'Al llegar a 10 se borran los datos de este dispositivo.' : '');
+}
+$('lockOk').onclick = probarPin;
+$('lockPin').addEventListener('keydown', e => { if (e.key === 'Enter') probarPin(); });
+$('lockCancel').onclick = () => { pinCb = null; cerrarLock(); };
+$('lockForgot').onclick = () => {
+  cerrarLock();
+  ask('¿Olvidaste el PIN?', '<p>Puedo quitarlo, pero por seguridad también <b>borro la conexión y los datos de este dispositivo</b> (catálogo, clientes y apartados ya enviados). Las ventas y capturas que no se han enviado se conservan.</p><p>Después tendrás que pegar otra vez el <b>enlace de configuración</b> que te mande el administrador y poner un PIN nuevo.</p>',
+    () => { desconectar('PIN quitado. Pega el enlace de configuración para volver a conectar.'); }, 'Borrar y quitar PIN');
+  dlgNoCb = () => { if (sec.h && sec.lockOpen && !pinOk()) pedirPin('Escribe el PIN para usar la app', null, false); };
+};
+/* borra lo sensible del dispositivo; conserva lo que falta enviar */
+function desconectar(msg) {
+  cat = {productos: [], vendedoras: [], consignatarios: [], maxFolio: {}, hora: null}; put('cat', cat);
+  clientes = []; put('clientes', clientes); apart = apart.filter(a => !a.sentAt || a.abonos.some(b => !b.sent)); put('apart', apart);
+  remote = {list: [], at: 0, err: ''}; cfg.token = ''; put('cfg', cfg);
+  sec = {h: '', salt: '', lockOpen: false, fails: 0, waitUntil: 0}; put('sec', sec); unlockedUntil = 0;
+  st.err = 'Desconectado: falta el enlace de configuración'; put('st', st); cerrarLock(); rebuildIndex(); view = 'ajustes'; history.replaceState(null, '', location.pathname + '#ajustes'); drawNav(); drawView(); $('cfMsg').textContent = msg; toast(msg);
+}
+function drawSeguridad() {
+  $('secEstado').innerHTML = sec.h ? '<span class="badge ok">PIN activo</span>' : '<span class="badge wait">Sin PIN</span> Cualquiera que tome este teléfono puede ver la conexión.';
+  $('secSet').textContent = sec.h ? 'Cambiar PIN' : 'Poner PIN'; $('secDel').hidden = !sec.h; $('secLockNow').hidden = !sec.h;
+  $('secOpenRow').hidden = !sec.h; $('secOpen').checked = !!sec.lockOpen;
+  $('cfTok').type = 'password';
+}
+$('secSet').onclick = () => {
+  ask(sec.h ? 'Cambiar PIN' : 'Poner PIN', '<p>De 4 a 8 números. Quien no lo sepa no podrá abrir Ajustes ni ver la conexión.</p><label for="pin1">PIN nuevo</label><input id="pin1" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><label for="pin2" style="margin-top:8px">Repítelo</label><input id="pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"><p class="hint" id="pinErr" style="color:var(--warn)"></p>', () => {
+    const a = $('pin1').value.trim(), b = $('pin2').value.trim();
+    if (!/^\d{4,8}$/.test(a)) { $('pinErr').textContent = 'Usa de 4 a 8 números.'; return false; }
+    if (a !== b) { $('pinErr').textContent = 'Los dos PIN no coinciden.'; return false; }
+    if (/^(\d)\1+$/.test(a) || '0123456789'.includes(a) || '9876543210'.includes(a)) { $('pinErr').textContent = 'Ese PIN es muy fácil de adivinar (1234, 0000…). Elige otro.'; return false; }
+    const salt = crypto.getRandomValues(new Uint32Array(2)).join('-');
+    hashPin(a, salt).then(h => { sec = {...sec, h, salt, fails: 0, waitUntil: 0}; put('sec', sec); unlockedUntil = Date.now() + UNLOCK_MS; drawSeguridad(); toast('PIN guardado'); });
+  }, 'Guardar PIN');
+  setTimeout(() => $('pin1') && $('pin1').focus(), 60);
+};
+$('secDel').onclick = () => ask('¿Quitar el PIN?', '<p>Ajustes y la conexión quedarán a la vista de quien tome este teléfono.</p>', () => { sec = {h: '', salt: '', lockOpen: false, fails: 0, waitUntil: 0}; put('sec', sec); drawSeguridad(); toast('PIN quitado'); }, 'Quitar PIN');
+$('secOpen').addEventListener('change', e => { sec.lockOpen = e.target.checked; put('sec', sec); toast(sec.lockOpen ? 'La app pedirá el PIN al abrirla' : 'La app ya no pedirá el PIN al abrirla'); });
+$('secLockNow').onclick = () => { unlockedUntil = 0; go('vender'); if (sec.lockOpen) pedirPin('Escribe el PIN para usar la app', null, false); else toast('Ajustes bloqueado'); };
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (sec.h && hiddenAt && Date.now() - hiddenAt > UNLOCK_MS) { unlockedUntil = 0; if (sec.lockOpen) pedirPin('Escribe el PIN para usar la app', null, false); else if (view === 'ajustes') go('vender'); }
+});
+
 /* configuración por enlace (#cfg=...) */
 function readCfgLink() {
   const m = location.hash.match(/^#cfg=(.+)$/); if (!m) return false;
@@ -1453,7 +1584,9 @@ function readCfgLink() {
   history.replaceState(null, '', location.pathname + '#' + view);
   return true;
 }
-readCfgLink();
+const cfgRecibida = readCfgLink();
+if (sec.h && view === 'ajustes' && !cfgRecibida) { view = 'vender'; history.replaceState(null, '', location.pathname + '#vender'); }
+if (sec.h && sec.lockOpen && !cfgRecibida) setTimeout(() => pedirPin('Escribe el PIN para usar la app', null, false), 0);
 window.addEventListener('hashchange', () => { if (readCfgLink()) { drawNav(); drawView(); sync(true); } });
 
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
