@@ -85,8 +85,15 @@ const ICON = {
   envios: '<path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.5 1.5 3.8 3.8 0 0 1-.4 7.5"/><path d="M12 12v8M9 15l3-3 3 3"/>',
   ajustes: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/>'};
 const ico = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
-let view = (location.hash || '').slice(1);
-if (!VIEWS.some(v => v[0] === view)) view = 'vender';
+/* La sección actual NO se escribe en la dirección: en iPhone, cada cambio de dirección de la app instalada
+   le quita el permiso a la cámara y vuelve a preguntar. Se guarda aparte para recordarla al recargar. */
+const VIEW_OK = v => VIEWS.some(x => x[0] === v);
+const recordarView = v => { try { sessionStorage.setItem('td_view', v); } catch (e) {} };
+const limpiarUrl = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
+let view = 'vender';
+try { view = sessionStorage.getItem('td_view') || view; } catch (e) {}
+if (VIEW_OK(location.hash.slice(1)) && view === 'vender') view = location.hash.slice(1);
+if (!VIEW_OK(view)) view = 'vender';
 function drawNav() {
   const html = VIEWS.map(([k, n]) => {
     let badge = '';
@@ -98,8 +105,8 @@ function drawNav() {
   document.querySelectorAll('nav.tabs').forEach(n => n.innerHTML = html);
   document.querySelectorAll('main>section').forEach(s => s.hidden = s.dataset.view !== view);
 }
-function go(v) { if (v === 'ajustes' && !pinOk()) return pedirPin('Ajustes está protegido con PIN', () => go('ajustes')); if (v === 'etiquetas') setTimeout(() => fetchRemoteLabels(), 50); view = v; if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v); drawNav(); drawView(); if (v !== 'vender') stopCam(); window.scrollTo(0, 0); }
-window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(x => x[0] === v) && v !== view) go(v); });
+function go(v) { if (v === 'ajustes' && !pinOk()) return pedirPin('Ajustes está protegido con PIN', () => go('ajustes')); if (v === 'etiquetas') setTimeout(() => fetchRemoteLabels(), 50); view = v; recordarView(v); drawNav(); drawView(); if (v !== 'vender') stopCam(); window.scrollTo(0, 0); }
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEW_OK(v)) { limpiarUrl(); if (v !== view) go(v); } });
 
 function drawView() {
   if (view === 'vender') drawVender();
@@ -287,7 +294,16 @@ async function startCam(m = 'vender') {
     cam = new Html5Qrcode(C.reader, {formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.QR_CODE], verbose: false});
     await cam.start({facingMode: 'environment'}, {fps: 12, qrbox: (w, h) => ({width: Math.min(w * 0.9, 340), height: Math.min(h * 0.45, 140)})},
       code => { const now = Date.now(); if (code === lastCode && now - lastAt < 2500) return; lastCode = code; lastAt = now; C.on(code); }, () => {});
-  } catch (e) { toast('No se pudo abrir la cámara: ' + (e.message || e)); stopCam(); }
+  } catch (e) { await stopCam(); avisaCamara(String((e && (e.name + ' ' + e.message)) || e) + ' ' + e, m); }
+}
+/* Explica en español por qué no abrió la cámara y qué hacer */
+function avisaCamara(err, m) {
+  const ios = /iphone|ipad/i.test(navigator.userAgent), otra = () => { setTimeout(() => startCam(m), 0); };
+  if (/NotAllowed|Permission|denied/i.test(err)) return ask('Falta el permiso de la cámara', `<p>Toca <b>Intentar de nuevo</b> y, cuando el teléfono pregunte, elige <b>Permitir</b>.</p>
+    <p class="hint">${ios ? 'Si ya no pregunta: cierra la app por completo y ábrela otra vez. Si sigue igual, en el iPhone entra a Ajustes → Apps → Safari → Cámara y elige Preguntar o Permitir.' : 'Si ya no pregunta: en el navegador, abre los permisos de este sitio y permite la cámara.'}</p>
+    <p class="hint">Mientras tanto puedes escribir el SKU de la etiqueta.</p>`, otra, 'Intentar de nuevo');
+  if (/NotFound|Overconstrained|DevicesNotFound/i.test(err)) return ask('No encontré una cámara', '<p>Este equipo no tiene una cámara disponible. Escribe el SKU de la etiqueta.</p>', () => {}, 'Entendido');
+  ask('No se pudo abrir la cámara', '<p>Puede que otra app la esté usando. Ciérrala e inténtalo de nuevo, o escribe el SKU de la etiqueta.</p>', otra, 'Intentar de nuevo');
 }
 async function stopCam() {
   if (cam) { try { await cam.stop(); cam.clear(); } catch (e) {} cam = null; }
@@ -1579,7 +1595,7 @@ function desconectar(msg) {
   clientes = []; put('clientes', clientes); apart = apart.filter(a => !a.sentAt || a.abonos.some(b => !b.sent)); put('apart', apart);
   remote = {list: [], at: 0, err: ''}; cfg.token = ''; put('cfg', cfg);
   sec = {h: '', salt: '', lockOpen: false, fails: 0, waitUntil: 0}; put('sec', sec); unlockedUntil = 0;
-  st.err = 'Desconectado: falta el enlace de configuración'; put('st', st); cerrarLock(); rebuildIndex(); view = 'ajustes'; history.replaceState(null, '', location.pathname + '#ajustes'); drawNav(); drawView(); $('cfMsg').textContent = msg; toast(msg);
+  st.err = 'Desconectado: falta el enlace de configuración'; put('st', st); cerrarLock(); rebuildIndex(); view = 'ajustes'; recordarView(view); limpiarUrl(); drawNav(); drawView(); $('cfMsg').textContent = msg; toast(msg);
 }
 function drawSeguridad() {
   $('secEstado').innerHTML = sec.h ? '<span class="badge ok">PIN activo</span>' : '<span class="badge wait">Sin PIN</span> Cualquiera que tome este teléfono puede ver la conexión.';
@@ -1610,11 +1626,12 @@ document.addEventListener('visibilitychange', () => {
 function readCfgLink() {
   const m = location.hash.match(/^#cfg=(.+)$/); if (!m) return false;
   try { const o = JSON.parse(decodeURIComponent(escape(atob(m[1])))); if (o.url) { cfg.url = o.url; cfg.token = o.token || ''; put('cfg', cfg); toast('Conexión configurada'); view = 'ajustes'; } } catch (e) { toast('Enlace de configuración inválido'); }
-  history.replaceState(null, '', location.pathname + '#' + view);
+  recordarView(view); limpiarUrl(); // quita el token de la dirección
   return true;
 }
 const cfgRecibida = readCfgLink();
-if (sec.h && view === 'ajustes' && !cfgRecibida) { view = 'vender'; history.replaceState(null, '', location.pathname + '#vender'); }
+if (sec.h && view === 'ajustes' && !cfgRecibida) { view = 'vender'; recordarView(view); }
+limpiarUrl();
 if (sec.h && sec.lockOpen && !cfgRecibida) setTimeout(() => pedirPin('Escribe el PIN para usar la app', null, false), 0);
 window.addEventListener('hashchange', () => { if (readCfgLink()) { drawNav(); drawView(); sync(true); } });
 
