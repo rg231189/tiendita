@@ -145,15 +145,33 @@ $('dlgNo').onclick = () => { $('dlg').classList.remove('on'); dlgCb = null; cons
 let tt; function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2800); }
 
 /* =========================================================== VENDER */
+/* Piezas apartadas: no se venden (ni salen en un cambio) mientras su apartado siga abierto.
+   Primero hay que cancelarlo, darlo por vencido o liquidarlo; si quedan piezas libres del mismo SKU, esas sí se venden. */
+const pzDe = (lista, sku) => lista.filter(l => l.sku === sku).reduce((a, l) => a + l.pz, 0);
+function bloqueo(sku, pz) {
+  const p = index.get(sku); if (!p || !p.apart) return null;
+  const libres = Math.max(0, p.exist - p.apart);
+  return pz > libres ? {p, libres, aps: apart.filter(a => a.estado === 'Abierto' && a.items.some(i => i.sku === sku))} : null;
+}
+const bloqueoDe = lista => { for (const sku of new Set(lista.map(l => l.sku))) { const b = bloqueo(sku, pzDe(lista, sku)); if (b) return b; } return null; };
+function avisaBloqueo(b) {
+  const uno = b.aps.length === 1;
+  ask('Pieza apartada', `<p><b>${esc(b.p.sku)}</b> · ${esc(label(b.p))}${b.p.talla ? ' · ' + esc(b.p.talla) : ''}</p>
+    <p>${b.libres ? `Solo ${b.libres === 1 ? 'queda 1 pieza libre' : 'quedan ' + b.libres + ' piezas libres'}; lo demás está apartado.` : 'No hay piezas libres: está apartada.'}</p>
+    <ul style="margin:0 0 12px;padding-left:20px">${b.aps.map(a => `<li>${esc(a.cliente)} · ${esc(a.folio)} · vence ${fmtF(a.vence)}</li>`).join('')}</ul>
+    <p>Para venderla, primero cancela ${uno ? 'el apartado' : 'uno de los apartados'} o dalo por vencido en Apartados.</p>`,
+    () => { apF.est = 'Abierto'; apF.q = uno ? b.aps[0].folio : ''; vmode = 'apart'; go('vender'); }, uno ? 'Ver apartado' : 'Ver apartados');
+}
 function cartAdd(sku, fromCam) {
   sku = String(sku || '').trim().toUpperCase(); if (!sku) return;
   const p = index.get(sku);
   const ex = cart.find(l => l.sku === sku && !l.unk);
   if (p) {
+    const bq = bloqueo(sku, pzDe(cart, sku) + 1); if (bq) return avisaBloqueo(bq);
     if (ex) ex.pz++; else cart.push({sku, d: label(p), talla: p.talla || '', precio: p.precio, lista: p.precio, pz: 1, dsc: 0, consig: p.consig || ''});
     const left = p.exist - (p.apart || 0) - cart.filter(l => l.sku === sku).reduce((a, l) => a + l.pz, 0);
     if (navigator.vibrate) navigator.vibrate(60);
-    toast((fromCam ? 'Escaneado ' : 'Agregado ') + sku + (left < 0 ? (p.apart ? ' · OJO: está apartada (' + p.apartF + ')' : ' · sin existencia registrada') : ''));
+    toast((fromCam ? 'Escaneado ' : 'Agregado ') + sku + (left < 0 ? ' · sin existencia registrada' : ''));
   } else {
     ask('SKU no está en el catálogo', `<p>No encuentro <b>${esc(sku)}</b> en este teléfono. Puede ser un producto que aún no se descarga. Puedes venderlo igual escribiendo el precio:</p><label for="unkP">Precio ($)</label><input id="unkP" type="number" inputmode="decimal"><label for="unkD" style="margin-top:8px">Qué es (opcional)</label><input id="unkD">`,
       () => { const pr = +$('unkP').value; if (!(pr > 0)) { toast('Escribe el precio'); return false; } cart.push({sku, d: $('unkD').value.trim() || 'Producto no encontrado', talla: '', precio: pr, lista: pr, pz: 1, dsc: 0, unk: true}); saveCart(); drawVenta(); }, 'Agregar');
@@ -176,7 +194,7 @@ function drawVenta() {
     const p = index.get(l.sku);
     const left = p ? p.exist - (p.apart || 0) - cart.filter(x => x.sku === l.sku).reduce((a, x) => a + x.pz, 0) : null;
     return `<li><div><div class="t">${esc(l.d)}</div><div class="s">${esc(l.sku)}${l.talla ? ' · ' + esc(l.talla) : ''}${l.consig ? ' · consigna ' + esc(l.consig) : ''}</div>
-      ${left !== null && left < 0 ? `<div class="warnline">${p.apart ? 'Está apartada: ' + esc(p.apartF) : 'Sin existencia registrada en el sistema'}</div>` : ''}${l.unk ? '<div class="warnline">No está en el catálogo</div>' : ''}</div>
+      ${left !== null && left < 0 ? `<div class="warnline">${p.apart ? 'No se puede vender, está apartada: ' + esc(p.apartF) : 'Sin existencia registrada en el sistema'}</div>` : ''}${l.unk ? '<div class="warnline">No está en el catálogo</div>' : ''}</div>
       <div class="amt">${money(lineTotal(l))}</div>
       <div class="ctl"><div class="stepper"><button type="button" class="btn" data-q="${i}" data-d="-1" aria-label="Menos">−</button><input value="${l.pz}" data-pz="${i}" inputmode="numeric" aria-label="Piezas" style="width:52px"><button type="button" class="btn" data-q="${i}" data-d="1" aria-label="Más">+</button></div>
       <div><label for="pr${i}">Precio c/u</label><input id="pr${i}" data-pr="${i}" type="number" inputmode="decimal" value="${l.precio}"></div>
@@ -215,6 +233,7 @@ function newTicket(pre = 'T') {
 }
 function cobrar() {
   if (!cart.length) return;
+  const bq = bloqueoDe(cart); if (bq) { setTimeout(() => avisaBloqueo(bq), 0); return; } // pudo llegar un apartado de otro teléfono
   const t = today();
   const ticket = newTicket();
   const vend = $('vend').value; cfg.vend = vend; put('cfg', cfg);
@@ -229,6 +248,7 @@ function cobrar() {
   drawNav(); drawVenta(); sync();
 }
 $('cobrar').onclick = () => {
+  const bq = bloqueoDe(cart); if (bq) return avisaBloqueo(bq);
   const tot = cart.reduce((a, l) => a + lineTotal(l), 0);
   ask('¿Cobrar ' + money(tot) + '?', `<p>${cart.length} producto(s) · ${esc(pago)} · ${esc($('vend').value)}</p>`, () => { cobrar(); }, 'Cobrar');
 };
@@ -326,11 +346,12 @@ function cbAddNew(sku, fromCam) {
   sku = String(sku || '').trim().toUpperCase(); if (!sku) return;
   const p = index.get(sku);
   if (!p) return toast('No encuentro ' + sku + ' en el catálogo');
+  const bq = bloqueo(sku, pzDe(cb.nue, sku) + 1); if (bq) return avisaBloqueo(bq);
   const ex = cb.nue.find(l => l.sku === sku);
   if (ex) ex.pz++; else cb.nue.push({sku, d: label(p), talla: p.talla || '', precio: p.precio, lista: p.precio, pz: 1, dsc: 0, consig: p.consig || ''});
   if (navigator.vibrate) navigator.vibrate(60);
   const left = p.exist - (p.apart || 0) - cb.nue.filter(l => l.sku === sku).reduce((a, l) => a + l.pz, 0);
-  toast((fromCam ? 'Escaneado ' : 'Agregado ') + sku + (left < 0 ? (p.apart ? ' · OJO: está apartada' : ' · sin existencia registrada') : ''));
+  toast((fromCam ? 'Escaneado ' : 'Agregado ') + sku + (left < 0 ? ' · sin existencia registrada' : ''));
   $('cbNew').value = ''; cbSaveSt(); drawCambio();
 }
 function cbCalc() {
@@ -373,7 +394,9 @@ function cbGuardar() {
   const c = cbCalc(), aut = $('cbAut').value.trim(), mot = $('cbMot').value, vend = $('cbVend').value;
   const e = !cb.ret.length ? 'Falta la pieza que regresa.' : !cb.nue.length ? 'Falta la pieza que se lleva.' : c.fuera.length && !aut ? 'Escribe quién autorizó el cambio.' : '';
   $('cbErr').textContent = e; if (e) return;
+  const bq = bloqueoDe(cb.nue); if (bq) return avisaBloqueo(bq);
   ask('¿Registrar el cambio?', `<p>Regresa ${money(c.A)} · se lleva ${money(c.B)}.</p><p><b>${c.dif > 0 ? 'Cobrar ' + money(c.dif) + ' en ' + esc(cb.forma) : c.dif < 0 ? 'No se devuelve dinero (' + money(-c.dif) + ' quedan en la tienda)' : 'Sin diferencia'}</b></p>`, () => {
+    const bq2 = bloqueoDe(cb.nue); if (bq2) { setTimeout(() => avisaBloqueo(bq2), 0); return; }
     const t = today(), ticket = newTicket('C'), hora = new Date().toTimeString().slice(0, 5);
     const forma = c.dif > 0 ? cb.forma : 'Cambio';
     cfg.vend = vend; put('cfg', cfg);
@@ -460,6 +483,7 @@ const waLink = (tel, txt) => (telOk(tel).length === 10 ? 'https://wa.me/52' + te
 
 function apartar() {
   if (!cart.length) return;
+  const bq = bloqueoDe(cart); if (bq) return avisaBloqueo(bq);
   const tot = cart.reduce((a, l) => a + lineTotal(l), 0);
   ask('Apartar ' + money(tot), `<p>${cart.length} producto(s). Las piezas quedan reservadas hasta que se liquide, se cancele o venza.</p>
     <label for="apCli">Nombre del cliente</label><input id="apCli" autocomplete="off">
@@ -470,6 +494,7 @@ function apartar() {
     const cli = $('apCli').value.trim(), tel = telOk($('apTel').value), ant = +$('apAnt').value || 0, ven = $('apVen').value || addDays(today(), PLAZO_APARTADO);
     const e = !cli ? 'Escribe el nombre del cliente.' : tel && tel.length !== 10 ? 'El teléfono debe tener 10 dígitos.' : ant < 0 ? 'El anticipo no puede ser negativo.' : ant > tot ? 'El anticipo es mayor que el total.' : '';
     if (e) { $('apErr').textContent = e; return false; }
+    const bq2 = bloqueoDe(cart); if (bq2) { setTimeout(() => avisaBloqueo(bq2), 0); return; }
     const t = today();
     if (st.aDay !== t) { st.aDay = t; st.aseq = 0; }
     st.aseq = (st.aseq || 0) + 1; put('st', st);
@@ -1436,7 +1461,7 @@ document.addEventListener('click', ev => {
   if (ds.cbforma) { cb.forma = ds.cbforma; cbSaveSt(); drawCambio(); return; }
   if (ds.cbrq !== undefined) { const l = cb.ret[+ds.cbrq]; l.pz = Math.min(l.max, l.pz + (+ds.d)); if (l.pz < 1) cb.ret.splice(+ds.cbrq, 1); cbSaveSt(); drawCambio(); return; }
   if (ds.cbrrm !== undefined) { cb.ret.splice(+ds.cbrrm, 1); cbSaveSt(); drawCambio(); return; }
-  if (ds.cbnq !== undefined) { const l = cb.nue[+ds.cbnq]; l.pz += +ds.d; if (l.pz < 1) cb.nue.splice(+ds.cbnq, 1); cbSaveSt(); drawCambio(); return; }
+  if (ds.cbnq !== undefined) { const l = cb.nue[+ds.cbnq]; if (+ds.d > 0) { const bq = bloqueo(l.sku, pzDe(cb.nue, l.sku) + 1); if (bq) return avisaBloqueo(bq); } l.pz += +ds.d; if (l.pz < 1) cb.nue.splice(+ds.cbnq, 1); cbSaveSt(); drawCambio(); return; }
   if (ds.cbnrm !== undefined) { cb.nue.splice(+ds.cbnrm, 1); cbSaveSt(); drawCambio(); return; }
   if (ds.apf) { apF.est = ds.apf; drawApart(); return; }
   if (ds.apab) return apAbonar(ds.apab);
@@ -1478,7 +1503,7 @@ document.addEventListener('click', ev => {
   }
   if (ds.sel) { cartAdd(ds.sel); $('skuIn').value = ''; $('sugg').hidden = true; return; }
   if (ds.lsel) return addLabel(ds.lsel);
-  if (ds.q !== undefined) { const l = cart[+ds.q]; l.pz = Math.max(1, l.pz + (+ds.d)); saveCart(); drawVenta(); return; }
+  if (ds.q !== undefined) { const l = cart[+ds.q]; if (+ds.d > 0) { const bq = bloqueo(l.sku, pzDe(cart, l.sku) + 1); if (bq) return avisaBloqueo(bq); } l.pz = Math.max(1, l.pz + (+ds.d)); saveCart(); drawVenta(); return; }
   if (ds.rm !== undefined) { cart.splice(+ds.rm, 1); saveCart(); drawVenta(); return; }
   if (ds.pago) { pago = ds.pago; put('pago', pago); drawVenta(); return; }
   if (ds.cancel) {
@@ -1494,7 +1519,11 @@ document.addEventListener('click', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target, d = t.dataset;
-  if (d.pz !== undefined) { cart[+d.pz].pz = Math.max(1, parseInt(t.value) || 1); saveCart(); drawVenta(); }
+  if (d.pz !== undefined) {
+    const l = cart[+d.pz], n = Math.max(1, parseInt(t.value) || 1), bq = n > l.pz ? bloqueo(l.sku, pzDe(cart, l.sku) - l.pz + n) : null;
+    if (bq) avisaBloqueo(bq); else { l.pz = n; saveCart(); }
+    drawVenta();
+  }
   if (d.pr !== undefined) { cart[+d.pr].precio = Math.max(0, +t.value || 0); saveCart(); drawVenta(); }
   if (d.ds !== undefined) { cart[+d.ds].dsc = Math.max(0, +t.value || 0); saveCart(); drawVenta(); }
   if (d.rspz !== undefined) { rd.lines[+d.rspz].pz = Math.max(1, parseInt(t.value) || 1); putRd(); drawAlta(); }
